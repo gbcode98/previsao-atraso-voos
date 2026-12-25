@@ -4,7 +4,8 @@ Usa a mesma função de atributos do treino. Não precisa dos dados brutos: só 
 histórico agregado e, se houver internet e o voo for nos próximos dias, da previsão do tempo.
 """
 
-from datetime import date, datetime, timedelta
+from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -15,6 +16,12 @@ from voos.modelo import Modelo
 
 # O Open-Meteo prevê 16 dias; o último fica de fora porque o voo pode chegar no dia seguinte.
 DIAS_COM_PREVISAO = 14
+
+
+def hoje() -> date:
+    """O dia de hoje em Brasília (UTC-3), mesmo que o servidor esteja em outro fuso."""
+    return (datetime.now(UTC) - timedelta(hours=3)).date()
+
 
 NOMES_EMPRESAS = {
     "AZU": "Azul",
@@ -95,16 +102,26 @@ class Previsor:
         self.mes_ref = historico["mes_ref"].iloc[0]
         self.taxa_geral = float(historico["taxa_geral"].iloc[0])
 
-    def buscar_clima(self, origem: str, destino: str, dia: date) -> pd.DataFrame | None:
-        """Previsão atual da origem, do destino e de São Paulo; None se o dia estiver longe."""
-        if not 0 <= (dia - date.today()).days <= DIAS_COM_PREVISAO:
+    def buscar_clima(
+        self,
+        origem: str,
+        destino: str,
+        dia: date,
+        obter: Callable[[float, float, date], pd.DataFrame] | None = None,
+    ) -> pd.DataFrame | None:
+        """Previsão atual da origem, do destino e de São Paulo; None se o dia estiver longe.
+
+        `obter` troca a consulta direta por outra (o painel passa uma com cache).
+        """
+        obter = obter or fontes.previsao_do_tempo
+        if not 0 <= (dia - hoje()).days <= DIAS_COM_PREVISAO:
             return None
         partes = []
         for sigla in sorted({origem, destino, *config.AEROPORTOS_SP}):
             local = self.aerodromos.loc[sigla]
             # No treino, os aeroportos menores não têm clima; aqui precisa ser igual.
             if local["com_clima"]:
-                tabela = fontes.previsao_do_tempo(local["lat"], local["lon"], dia)
+                tabela = obter(float(local["lat"]), float(local["lon"]), dia)
                 partes.append(tabela.assign(aeroporto=sigla))
         return pd.concat(partes, ignore_index=True)
 

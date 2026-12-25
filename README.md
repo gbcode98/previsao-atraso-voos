@@ -108,6 +108,15 @@ flowchart LR
 | `src/voos/previsao.py` | Risco de um voo futuro e o que pesou nele |
 | `src/voos/painel/` | O painel |
 
+## Etapas
+
+- [x] Modelo, teste mês a mês e painel local
+- [ ] **1. Painel no ar**: hospedagem gratuita, com link compartilhável para cada voo
+- [ ] **2. Retreino mensal**: o mês novo da ANAC entra sozinho, e o modelo só é trocado se melhorar
+- [ ] **3. Monitoramento**: o que foi previsto contra o que aconteceu, com aviso quando piorar
+- [ ] **4. API e Docker**: o modelo como serviço
+- [ ] **5. Modelo melhor**: novas fontes e a previsão de quanto o voo vai atrasar
+
 ## Limites
 
 - **Cancelamentos ficam de fora.** O modelo responde "se o voo sair, sai atrasado?".
@@ -126,7 +135,8 @@ pip install -e ".[painel,dev]"
 pytest
 ```
 
-Usam dados sintéticos no formato da ANAC, sem rede, e vão do CSV ao painel.
+Usam dados sintéticos no formato da ANAC, sem rede, e vão do CSV ao painel. No GitHub, outro job
+abre o painel com o modelo publicado no mesmo sistema da hospedagem.
 
 ## Fontes
 

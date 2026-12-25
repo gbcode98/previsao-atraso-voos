@@ -9,8 +9,8 @@ import streamlit as st
 from conftest import clima_sintetico
 from streamlit.testing.v1 import AppTest
 
-from voos import atributos, avaliacao, cli, config, fontes, modelo
-from voos.previsao import GRUPOS, Previsor
+from voos import atributos, avaliacao, cli, config, fontes, modelo, previsao
+from voos.previsao import GRUPOS, Previsor, hoje
 
 
 @pytest.fixture(scope="module")
@@ -129,24 +129,68 @@ def test_comando_prever(treinado, capsys):
     assert "Sem previsão do tempo" in saida
 
 
-@pytest.mark.parametrize("com_rede", [True, False], ids=["com tempo", "serviço fora do ar"])
-def test_painel(treinado, monkeypatch, com_rede):
-    def previsao(lat, lon, dia):
-        if not com_rede:
-            raise RuntimeError("fora do ar")
-        inicio = pd.Timestamp(dia) - pd.Timedelta(days=1)
-        clima = clima_sintetico(str(inicio), str(inicio + pd.Timedelta(days=3)))
-        return clima.query("aeroporto == 'SBGR'").drop(columns="aeroporto")
+@pytest.fixture
+def abrir_painel(treinado, monkeypatch):
+    """Abre o painel, com ou sem previsão do tempo, no voo do endereço dado."""
 
-    monkeypatch.setattr(fontes, "previsao_do_tempo", previsao)
-    st.cache_data.clear()
-    app = AppTest.from_file(
-        str(config.Path(cli.__file__).parent / "painel" / "app.py"), default_timeout=60
-    ).run()
-    assert not app.exception
+    def abrir(com_rede: bool = True, **link: str) -> AppTest:
+        def previsao(lat, lon, dia):
+            if not com_rede:
+                raise RuntimeError("fora do ar")
+            inicio = pd.Timestamp(dia) - pd.Timedelta(days=1)
+            clima = clima_sintetico(str(inicio), str(inicio + pd.Timedelta(days=3)))
+            return clima.query("aeroporto == 'SBGR'").drop(columns="aeroporto")
+
+        monkeypatch.setattr(fontes, "previsao_do_tempo", previsao)
+        st.cache_data.clear()
+        caminho = config.Path(cli.__file__).parent / "painel" / "app.py"
+        app = AppTest.from_file(str(caminho), default_timeout=60)
+        for campo, valor in link.items():
+            app.query_params[campo] = valor
+        app.run()
+        assert not app.exception
+        return app
+
+    return abrir
+
+
+@pytest.mark.parametrize("com_rede", [True, False], ids=["com tempo", "serviço fora do ar"])
+def test_painel(abrir_painel, com_rede):
+    app = abrir_painel(com_rede)
     assert app.metric[0].value.endswith("%")
     assert len(app.get("vega_lite_chart")) == 4
     assert bool(app.info) != com_rede
     # Trocar a empresa refaz as rotas e a previsão sem erro.
     app.selectbox[0].select("AZU").run()
     assert not app.exception
+    assert app.query_params["empresa"] == "AZU"
+
+
+def test_link_abre_o_voo_compartilhado(abrir_painel):
+    voo = {"empresa": "AZU", "origem": "SBEG", "destino": "SBFL", "hora": "17:40"}
+    dia = str(hoje() + pd.Timedelta(days=3))
+    app = abrir_painel(**voo, data=dia)
+    assert [c.value for c in app.selectbox] == ["AZU", "SBEG", "SBFL"]
+    assert str(app.date_input[0].value) == dia
+    assert f"{app.time_input[0].value:%H:%M}" == "17:40"
+    # Mudar a rota troca a hora do link por uma em que a empresa voa a rota nova.
+    app.selectbox[2].select("SBGR").run()
+    assert not app.exception
+    assert f"{app.time_input[0].value:%H:%M}" != "17:40"
+
+
+def test_link_estragado_abre_o_painel_mesmo_assim(abrir_painel):
+    app = abrir_painel(empresa="XXX", origem="<b>", destino="SBGR", data="2020-01-01", hora="99h")
+    assert app.selectbox[0].value in ("AZU", "GLO")
+    assert app.date_input[0].value == hoje() + pd.Timedelta(days=1)
+
+
+@pytest.mark.parametrize(("utc", "dia"), [("02:59", 24), ("03:00", 25)])
+def test_hoje_e_o_dia_em_brasilia(monkeypatch, utc, dia):
+    class Relogio(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.fromisoformat(f"2026-12-25T{utc}+00:00")
+
+    monkeypatch.setattr(previsao, "datetime", Relogio)
+    assert previsao.hoje().day == dia

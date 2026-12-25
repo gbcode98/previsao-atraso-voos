@@ -100,18 +100,21 @@ def _periodos(inicio: date, fim: date) -> Iterable[tuple[date, date]]:
         inicio = ate + timedelta(days=1)
 
 
-def _pedir_clima(cliente: httpx.Client, url: str, parametros: dict) -> dict:
-    for tentativa in range(5):
+def _pedir_clima(cliente: httpx.Client, url: str, parametros: dict, tentativas: int = 5) -> dict:
+    for tentativa in range(tentativas):
+        ultima = tentativa == tentativas - 1
         try:
             resposta = cliente.get(url, params=parametros)
             if resposta.status_code == 429:
-                time.sleep(60)
+                if not ultima:
+                    time.sleep(60)
                 continue
             resposta.raise_for_status()
             return resposta.json()["hourly"]
         except httpx.TransportError:
-            time.sleep(3 * 2**tentativa)
-    raise RuntimeError("O Open-Meteo não respondeu depois de 5 tentativas.")
+            if not ultima:
+                time.sleep(3 * 2**tentativa)
+    raise RuntimeError(f"O Open-Meteo não respondeu (tentativas: {tentativas}).")
 
 
 def baixar_clima(fim: date, inicio: date = INICIO_CLIMA) -> None:
@@ -154,8 +157,11 @@ def baixar_clima(fim: date, inicio: date = INICIO_CLIMA) -> None:
 
 
 def previsao_do_tempo(lat: float, lon: float, dia: date) -> pd.DataFrame:
-    """Previsão atual para a véspera, o dia e o dia seguinte (horas em UTC)."""
-    with httpx.Client(timeout=20) as cliente:
+    """Previsão atual para a véspera, o dia e o dia seguinte (horas em UTC).
+
+    Uma tentativa só: há alguém esperando a página, e o painel sabe responder sem o tempo.
+    """
+    with httpx.Client(timeout=8) as cliente:
         horas = _pedir_clima(
             cliente,
             URL_PREVISAO,
@@ -167,6 +173,7 @@ def previsao_do_tempo(lat: float, lon: float, dia: date) -> pd.DataFrame:
                 "end_date": str(dia + timedelta(days=1)),
                 "timezone": "UTC",
             },
+            tentativas=1,
         )
     tabela = pd.DataFrame(horas)
     tabela["hora_utc"] = pd.to_datetime(tabela.pop("time"))

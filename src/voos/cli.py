@@ -102,7 +102,9 @@ def prever(args: argparse.Namespace) -> None:
 
 def painel(args: argparse.Namespace) -> None:
     app = Path(__file__).parent / "painel" / "app.py"
-    sys.exit(subprocess.call([sys.executable, "-m", "streamlit", "run", str(app)]))
+    # Só nesta máquina. Na hospedagem quem abre o painel é o próprio serviço, sem este comando.
+    comando = [sys.executable, "-m", "streamlit", "run", str(app), "--server.address", "localhost"]
+    sys.exit(subprocess.call(comando))
 
 
 def main(argumentos: list[str] | None = None) -> None:
