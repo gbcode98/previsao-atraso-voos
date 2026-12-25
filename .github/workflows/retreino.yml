@@ -113,7 +113,9 @@ jobs:
           git add modelos
           git commit -m "Retreino com os dados de $MES"
           git push origin "retreino-$MES"
+          # Sem o PR, a branch sai também: ela é o sinal de que este mês já foi tratado.
           gh pr create --base main --head "retreino-$MES" \
-            --title "Retreino com os dados de $MES" --body-file retreino/relatorio.md
+            --title "Retreino com os dados de $MES" --body-file retreino/relatorio.md ||
+            { git push origin --delete "retreino-$MES"; exit 1; }
           # Um PR aberto pelo próprio Actions não dispara o CI sozinho.
           gh workflow run ci.yml --ref "retreino-$MES"
