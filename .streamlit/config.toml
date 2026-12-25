@@ -10,7 +10,3 @@ gatherUsageStats = false
 
 [client]
 toolbarMode = "viewer"
-
-[server]
-# Só nesta máquina; para abrir na rede, use `--server.address 0.0.0.0`.
-address = "localhost"

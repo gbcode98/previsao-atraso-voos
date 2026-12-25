@@ -1,0 +1,2 @@
+# Lido pela hospedagem do painel (Streamlit Community Cloud). As versões ficam no pyproject.toml.
+-e .[painel]
