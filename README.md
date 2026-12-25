@@ -77,6 +77,46 @@ O modelo treinado está no repositório, então o painel abre sem baixar os dado
 voos prever GLO SBFL SBGR 2027-01-15T18:30
 ```
 
+### Como serviço (API)
+
+```bash
+docker build -t voos-api .
+docker run -p 8000:8000 voos-api
+```
+
+Ou, sem Docker: `pip install -e ".[api]"` e `voos api`. A documentação interativa fica em
+<http://localhost:8000/docs>. Para prever um voo, com a data entre hoje e 180 dias à frente:
+
+```bash
+curl -X POST http://localhost:8000/previsoes -H "Content-Type: application/json" \
+  -d '{"empresa": "GLO", "origem": "SBFL", "destino": "SBGR", "partida": "2027-01-15T18:30:00"}'
+```
+
+```json
+{
+  "risco": 0.0782,
+  "media_recente": 0.0788,
+  "usou_previsao_do_tempo": false,
+  "motivos": [
+    {"grupo": "Horário", "fator": 1.262},
+    {"grupo": "Aeroportos", "fator": 1.148},
+    "..."
+  ],
+  "dados_ate": "2026-10"
+}
+```
+
+Fator acima de 1 aumenta o risco, e abaixo de 1 diminui.
+
+| Endereço | O que faz |
+|---|---|
+| `POST /previsoes` | Risco de um voo e o que pesou nele |
+| `GET /rotas` | Rotas que podem ser consultadas, com filtro por empresa e origem |
+| `GET /saude` | Diz se o serviço está de pé e até que mês vão os dados |
+
+Se a data estiver longe demais para ter previsão do tempo, ou se o serviço de clima estiver fora do
+ar, a API responde sem ela e avisa em `usou_previsao_do_tempo`. Painel, API e terminal usam o mesmo código de previsão.
+
 ### Refazer tudo do zero
 
 ```bash
@@ -100,7 +140,8 @@ flowchart LR
     C --> D[LightGBM<br/>ajuste, teste e treino]
     D --> E[modelos/]
     E --> F[Painel Streamlit]
-    E --> G[voos prever]
+    E --> G[API FastAPI]
+    E --> H[voos prever]
 ```
 
 | Arquivo | O que faz |
@@ -113,6 +154,7 @@ flowchart LR
 | `src/voos/retreino.py` | Conferência do mês novo e comparação entre o modelo atual e o candidato |
 | `src/voos/monitoramento.py` | O previsto contra o que aconteceu, mês a mês, e os alertas |
 | `src/voos/previsao.py` | Risco de um voo futuro e o que pesou nele |
+| `src/voos/api.py` | A API |
 | `src/voos/painel/` | O painel |
 
 ## Retreino mensal
@@ -162,7 +204,7 @@ escolhido olhando esses mesmos meses, então a prova dele são os próximos.
 - [x] **1. [Painel no ar](https://previsao-atraso-voos-gbcode98.streamlit.app)**: hospedagem gratuita, com link compartilhável para cada voo
 - [x] **2. Retreino mensal**: o mês novo da ANAC entra sozinho, e o modelo só é trocado se melhorar
 - [x] **3. Monitoramento**: o que foi previsto contra o que aconteceu, com aviso quando piorar
-- [ ] **4. API e Docker**: o modelo como serviço
+- [x] **4. API e Docker**: o modelo como serviço
 - [ ] **5. Modelo melhor**: novas fontes e a previsão de quanto o voo vai atrasar
 
 ## Limites
@@ -178,12 +220,13 @@ escolhido olhando esses mesmos meses, então a prova dele são os próximos.
 ## Testes
 
 ```bash
-pip install -e ".[painel,dev]"
+pip install -e ".[painel,api,dev]"
 pytest
 ```
 
-Usam dados sintéticos no formato da ANAC, sem rede, e vão do CSV ao painel. No GitHub, outro job
-abre o painel com o modelo publicado no mesmo sistema da hospedagem.
+Usam dados sintéticos no formato da ANAC, sem rede, e vão do CSV ao painel. No GitHub, um job
+abre o painel com o modelo publicado no mesmo sistema da hospedagem, e outro constrói a imagem da
+API e confere se o contêiner prevê o mesmo que o código.
 
 ## Fontes
 
