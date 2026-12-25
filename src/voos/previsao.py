@@ -126,6 +126,12 @@ class Previsor:
                 partes.append(tabela.assign(aeroporto=sigla))
         return pd.concat(partes, ignore_index=True)
 
+    def voa(self, empresa: str, origem: str, destino: str) -> bool:
+        """A empresa tem voos regulares recentes nesta rota?"""
+        r = self.rotas
+        rota = (r["empresa"] == empresa) & (r["origem"] == origem) & (r["destino"] == destino)
+        return bool(rota.any())
+
     def atributos(
         self,
         empresa: str,
