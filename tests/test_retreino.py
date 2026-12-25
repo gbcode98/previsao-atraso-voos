@@ -103,7 +103,13 @@ def test_comando_guarda_a_decisao(dados_prontos, tmp_path, monkeypatch, trocar):
         return resultado
 
     monkeypatch.setattr(retreino, "comparar", decidir)
-    cli.main(["retreinar", "--relatorio", str(tmp_path / "relatorio.md")])
+    arquivos = [
+        "--relatorio",
+        str(tmp_path / "relatorio.md"),
+        "--aviso",
+        str(tmp_path / "aviso.md"),
+    ]
+    cli.main(["retreinar", *arquivos])
     treino = json.loads((pasta / "treino.json").read_text(encoding="utf-8"))
     assert treino["ultimo_mes"] == "2024-10"
     assert treino["modelo_ate"] == ("2024-10" if trocar else "2024-09")
@@ -111,7 +117,13 @@ def test_comando_guarda_a_decisao(dados_prontos, tmp_path, monkeypatch, trocar):
     assert ((pasta / "modelo.txt").read_text(encoding="utf-8") != antes) is trocar
     retreinos = json.loads((pasta / "retreinos.json").read_text(encoding="utf-8"))["retreinos"]
     assert [(r["mes"], r["trocou"]) for r in retreinos] == [("2024-10", trocar)]
-    assert "2024-10" in (tmp_path / "relatorio.md").read_text(encoding="utf-8")
+    relatorio = (tmp_path / "relatorio.md").read_text(encoding="utf-8")
+    assert "A ANAC publicou os dados de 2024-10" in relatorio
+    assert "Como o modelo publicado se saiu em out/2024" in relatorio
+    meses = json.loads((pasta / "monitoramento.json").read_text(encoding="utf-8"))["meses"]
+    assert [(m["mes"], m["origem"]) for m in meses] == [("2024-10", "publicado")]
+    aviso = (tmp_path / "aviso.md").read_text(encoding="utf-8")
+    assert bool(aviso) == bool(meses[0]["alertas"])
 
 
 @pytest.mark.parametrize(
