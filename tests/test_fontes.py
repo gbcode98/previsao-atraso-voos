@@ -56,6 +56,37 @@ def test_falha_permanente_nao_deixa_arquivo_pela_metade(rede, tmp_path):
     assert not list(tmp_path.glob("*.csv"))
 
 
+@pytest.mark.parametrize("falha", ["sem conexão", "erro 500"])
+def test_lista_de_aerodromos_usa_a_copia_se_a_anac_nao_responde(rede, tmp_path, monkeypatch, falha):
+    monkeypatch.setattr(config, "AERODROMOS_CSV", tmp_path / "bruto" / "aerodromos.csv")
+    monkeypatch.setattr(config, "AERODROMOS_COPIA", tmp_path / "copia.csv")
+    config.AERODROMOS_COPIA.write_bytes(b"copia")
+
+    def responder(pedido):
+        if falha == "sem conexão":
+            raise httpx.ConnectTimeout("timed out")
+        return httpx.Response(500)
+
+    rede(responder)
+    fontes.baixar_aerodromos()
+    assert config.AERODROMOS_CSV.read_bytes() == b"copia"
+
+
+def test_lista_de_aerodromos_nova_vale_mais_que_a_copia(rede, tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "AERODROMOS_CSV", tmp_path / "bruto" / "aerodromos.csv")
+    rede(lambda _: httpx.Response(200, content=b"nova"))
+    fontes.baixar_aerodromos()
+    assert config.AERODROMOS_CSV.read_bytes() == b"nova"
+
+
+def test_lista_de_aerodromos_em_outro_endereco_e_um_erro(rede, tmp_path, monkeypatch):
+    """Mudança definitiva precisa de alguém olhando; a cópia esconderia o problema."""
+    monkeypatch.setattr(config, "AERODROMOS_CSV", tmp_path / "bruto" / "aerodromos.csv")
+    rede(lambda _: httpx.Response(404))
+    with pytest.raises(RuntimeError, match="mudou de endereço"):
+        fontes.baixar_aerodromos()
+
+
 def test_painel_nao_fica_esperando_o_limite_do_open_meteo(rede):
     """No download, 429 espera um minuto. Com alguém olhando a página, falha na hora."""
     pedidos = []

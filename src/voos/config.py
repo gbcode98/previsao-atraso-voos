@@ -8,6 +8,8 @@ DADOS = RAIZ / "dados"
 BRUTO_VRA = DADOS / "bruto" / "vra"
 BRUTO_CLIMA = DADOS / "bruto" / "clima"
 AERODROMOS_CSV = DADOS / "bruto" / "aerodromos.csv"
+# Cópia da lista da ANAC, que quase não muda, para quando o site não responder.
+AERODROMOS_COPIA = RAIZ / "referencia" / "aerodromos.csv"
 VOOS = DADOS / "voos.parquet"
 ATRIBUTOS = DADOS / "atributos.parquet"
 MODELOS = RAIZ / "modelos"
