@@ -1,5 +1,6 @@
 """Painel: o risco de um voo e a prova de que o modelo funciona (ou onde não funciona)."""
 
+import contextlib
 import json
 from datetime import date, datetime, time, timedelta
 
@@ -7,9 +8,9 @@ import httpx
 import pandas as pd
 import streamlit as st
 
-from voos import config
+from voos import config, fontes
 from voos.painel import graficos
-from voos.previsao import DIAS_COM_PREVISAO, NOMES_EMPRESAS, Previsor
+from voos.previsao import DIAS_COM_PREVISAO, NOMES_EMPRESAS, Previsor, hoje
 
 NOMES_TESTE = {
     "media": "Mesma taxa para todos",
@@ -46,13 +47,43 @@ def previsor() -> Previsor:
     return Previsor()
 
 
-@st.cache_data(ttl=3600, show_spinner="Consultando a previsão do tempo...")
-def clima(origem: str, destino: str, dia: date) -> pd.DataFrame | None:
-    return previsor().buscar_clima(origem, destino, dia)
+# Por aeroporto, e não por rota: os de São Paulo entram em todas as consultas.
+@st.cache_data(ttl=3600, max_entries=500, show_spinner="Consultando a previsão do tempo...")
+def clima_do_aeroporto(lat: float, lon: float, dia: date) -> pd.DataFrame:
+    return fontes.previsao_do_tempo(lat, lon, dia)
+
+
+def ler_link() -> None:
+    """Na primeira execução, preenche os campos com o voo que veio no endereço da página."""
+    estado, link = st.session_state, st.query_params
+    if "pronto" in estado:
+        return
+    estado["pronto"] = True
+    for campo in ("empresa", "origem", "destino"):
+        if campo in link:
+            estado[campo] = link[campo]
+    # Um link antigo ou editado à mão não pode quebrar a página: o que não serve é ignorado.
+    with contextlib.suppress(ValueError):
+        dia = date.fromisoformat(link.get("data", ""))
+        if dia >= hoje():
+            estado["dia"] = dia
+    with contextlib.suppress(ValueError):
+        estado["hora_do_link"] = time.fromisoformat(link.get("hora", "")).replace(
+            second=0, microsecond=0, tzinfo=None
+        )
+
+
+def escolher(coluna, rotulo: str, campo: str, opcoes: list[str], formato) -> str:
+    """Caixa de escolha que volta à primeira opção quando a atual deixa de existir."""
+    if st.session_state.get(campo) not in opcoes:
+        st.session_state[campo] = opcoes[0]
+    return coluna.selectbox(rotulo, opcoes, key=campo, format_func=formato)
 
 
 def meu_voo() -> None:
     p = previsor()
+    estado = st.session_state
+    ler_link()
 
     def aeroporto(sigla: str) -> str:
         return f"{CIDADES.get(sigla) or p.aerodromos.loc[sigla, 'municipio']} ({sigla})"
@@ -62,24 +93,39 @@ def meu_voo() -> None:
         return list(rotas.groupby(coluna)["voos"].sum().sort_values(ascending=False).index)
 
     c1, c2, c3, c4, c5 = st.columns([1.1, 2, 2, 1.2, 1])
-    empresa = c1.selectbox(
-        "Empresa",
-        opcoes("empresa", p.rotas),
-        format_func=lambda s: NOMES_EMPRESAS.get(s, s),
+    empresa = escolher(
+        c1, "Empresa", "empresa", opcoes("empresa", p.rotas), lambda s: NOMES_EMPRESAS.get(s, s)
     )
     rotas = p.rotas[p.rotas["empresa"] == empresa]
-    origem = c2.selectbox("De", opcoes("origem", rotas), format_func=aeroporto)
+    origem = escolher(c2, "De", "origem", opcoes("origem", rotas), aeroporto)
     rotas = rotas[rotas["origem"] == origem]
-    destino = c3.selectbox("Para", opcoes("destino", rotas), format_func=aeroporto)
+    destino = escolher(c3, "Para", "destino", opcoes("destino", rotas), aeroporto)
     horas = list(rotas[rotas["destino"] == destino]["horas"].iloc[0])
-    dia = c4.date_input(
-        "Data", date.today() + timedelta(days=1), min_value=date.today(), format="DD/MM/YYYY"
+
+    estado.setdefault("dia", hoje() + timedelta(days=1))
+    # A página pode ficar aberta de um dia para o outro.
+    estado["dia"] = max(estado["dia"], hoje())
+    dia = c4.date_input("Data", key="dia", min_value=hoje(), format="DD/MM/YYYY")
+    if estado.get("rota_da_hora") != (empresa, origem, destino):
+        estado["rota_da_hora"] = (empresa, origem, destino)
+        estado["hora"] = estado.pop("hora_do_link", time(horas[len(horas) // 2]))
+    hora = c5.time_input("Partida", key="hora", help="Hora local, da passagem.")
+    if dia is None or hora is None:
+        st.info("Escolha a data e a hora da partida.")
+        return
+    st.query_params.from_dict(
+        {
+            "empresa": empresa,
+            "origem": origem,
+            "destino": destino,
+            "data": dia.isoformat(),
+            "hora": f"{hora:%H:%M}",
+        }
     )
-    hora = c5.time_input("Partida", time(horas[len(horas) // 2]), help="Hora local, da passagem.")
 
     aviso = None
     try:
-        tempo = clima(origem, destino, dia)
+        tempo = p.buscar_clima(origem, destino, dia, obter=clima_do_aeroporto)
         if tempo is None:
             aviso = (
                 f"Sem previsão do tempo para esta data (ela só alcança {DIAS_COM_PREVISAO} dias). "
@@ -127,6 +173,7 @@ def meu_voo() -> None:
         )
         st.altair_chart(graficos.risco_por_hora(tabela_horas, p.taxa_geral), width="stretch")
 
+    st.caption("O endereço desta página guarda o voo escolhido: copie para compartilhar.")
     st.markdown("**O que pesou nesta previsão**")
     st.caption(
         "Quanto cada grupo de informações multiplica a chance de atraso, em relação ao voo médio. "
@@ -216,7 +263,8 @@ def main() -> None:
     ano, mes = treino["ultimo_mes"].split("-")
     st.caption(
         f"Voos domésticos no Brasil. Dados da ANAC até {mes}/{ano} e previsão do tempo do "
-        "Open-Meteo."
+        "[Open-Meteo](https://open-meteo.com/). "
+        "[Código e metodologia](https://github.com/gbcode98/previsao-atraso-voos)."
     )
     voo, prova = st.tabs(["Meu voo", "Dá para confiar?"])
     with voo:
