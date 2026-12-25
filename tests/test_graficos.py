@@ -21,6 +21,16 @@ MESES = pd.DataFrame(
 )
 
 
+TAXAS = pd.DataFrame(
+    {
+        "mes": ["09/26", "09/26", "10/26", "10/26"],
+        "serie": ["Previsto", "Observado"] * 2,
+        "taxa": [0.08, 0.1, 0.09, 0.08],
+    }
+)
+VANTAGENS = pd.DataFrame({"mes": ["09/26", "10/26"], "vantagem": [0.04, -0.02]})
+
+
 @pytest.mark.parametrize(
     ("grafico", "textos"),
     [
@@ -29,8 +39,18 @@ MESES = pd.DataFrame(
         (lambda: graficos.motivos(FATORES.head(1)), ["Rota", "1,50×"]),
         (lambda: graficos.calibracao(FAIXAS), ["Risco previsto", "10%"]),
         (lambda: graficos.por_mes(MESES), ["Modelo", "05/26", "0,70"]),
+        (lambda: graficos.previsto_e_real(TAXAS), ["Previsto", "Observado", "10/26"]),
+        (lambda: graficos.vantagem(VANTAGENS), ["09/26", "+4%"]),
     ],
-    ids=["risco por hora", "motivos", "só um motivo", "calibração", "por mês"],
+    ids=[
+        "risco por hora",
+        "motivos",
+        "só um motivo",
+        "calibração",
+        "por mês",
+        "previsto e real",
+        "vantagem",
+    ],
 )
 def test_grafico_desenha(tmp_path, grafico, textos):
     arquivo = tmp_path / "grafico.svg"

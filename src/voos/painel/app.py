@@ -8,7 +8,7 @@ import httpx
 import pandas as pd
 import streamlit as st
 
-from voos import config, fontes
+from voos import config, fontes, monitoramento
 from voos.painel import graficos
 from voos.previsao import DIAS_COM_PREVISAO, NOMES_EMPRESAS, Previsor, hoje
 
@@ -256,6 +256,63 @@ def confianca() -> None:
     )
 
 
+def acompanhamento() -> None:
+    meses = json.loads((config.MODELOS / "monitoramento.json").read_text(encoding="utf-8"))["meses"]
+    ultimo = meses[-1]
+    nome = monitoramento.nome_do_mes(ultimo["mes"])
+    if ultimo["alertas"]:
+        st.warning(f"**{nome}: atenção.** " + " ".join(ultimo["alertas"]), icon="⚠️")
+    else:
+        st.success(f"**{nome}: sem alertas.** O modelo ficou dentro do esperado.", icon="✅")
+    ganhou = sum(m["modelo"]["log_loss"] < m["historico"]["log_loss"] for m in meses)
+    st.write(
+        f"Cada mês foi previsto por um modelo que não o viu. Em **{ganhou} de {len(meses)}** meses "
+        "ele errou menos do que uma consulta simples ao histórico."
+    )
+
+    def rotulo(mes: dict) -> str:
+        return f"{mes['mes'][5:]}/{mes['mes'][2:4]}"
+
+    esquerda, direita = st.columns(2, gap="large")
+    with esquerda:
+        st.markdown("**Voos atrasados: previsto e observado**")
+        st.caption("Em meses fora do padrão, o modelo demora a perceber que o nível mudou.")
+        taxas = pd.DataFrame(
+            [
+                {"mes": rotulo(m), "serie": serie, "taxa": m["modelo"][campo]}
+                for m in meses
+                for serie, campo in (("Previsto", "taxa_prevista"), ("Observado", "taxa_real"))
+            ]
+        )
+        st.altair_chart(graficos.previsto_e_real(taxas), width="stretch")
+    with direita:
+        st.markdown("**Quanto ele erra a menos que o histórico**")
+        st.caption("Diferença de log loss. Abaixo de zero, a consulta simples teria sido melhor.")
+        ganhos = pd.DataFrame(
+            [
+                {
+                    "mes": rotulo(m),
+                    "vantagem": 1 - m["modelo"]["log_loss"] / m["historico"]["log_loss"],
+                }
+                for m in meses
+            ]
+        )
+        st.altair_chart(graficos.vantagem(ganhos), width="stretch")
+
+    st.markdown("**Mês a mês**")
+    linhas = [
+        {
+            "Mês": monitoramento.nome_do_mes(m["mes"]),
+            "Previsto": porcento(m["modelo"]["taxa_prevista"], 1),
+            "Observado": porcento(m["modelo"]["taxa_real"], 1),
+            "ROC AUC": f"{m['modelo']['roc_auc']:.3f}".replace(".", ","),
+            "Alertas": " ".join(m["alertas"]) or "–",
+        }
+        for m in reversed(meses)
+    ]
+    st.dataframe(pd.DataFrame(linhas), hide_index=True)
+
+
 def main() -> None:
     st.set_page_config(page_title="Meu voo vai atrasar?", page_icon="✈️", layout="wide")
     st.title("Meu voo vai atrasar?")
@@ -266,11 +323,13 @@ def main() -> None:
         "[Open-Meteo](https://open-meteo.com/). "
         "[Código e metodologia](https://github.com/gbcode98/previsao-atraso-voos)."
     )
-    voo, prova = st.tabs(["Meu voo", "Dá para confiar?"])
+    voo, prova, meses = st.tabs(["Meu voo", "Dá para confiar?", "Como ele está indo?"])
     with voo:
         meu_voo()
     with prova:
         confianca()
+    with meses:
+        acompanhamento()
 
 
 main()
