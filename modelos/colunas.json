@@ -5,6 +5,7 @@
   "destino",
   "hora_local",
   "dia_semana",
+  "mes_do_ano",
   "dias_do_feriado",
   "distancia_km",
   "duracao_min",
@@ -25,13 +26,19 @@
   "nuvens_origem",
   "neblina_origem",
   "chuva_6h_origem",
+  "rajada_6h_origem",
   "chuva_destino",
   "rajada_destino",
   "cape_destino",
   "neblina_destino",
+  "rajada_6h_destino",
   "chuva_6h_sp",
   "cape_6h_sp",
-  "neblina_6h_sp"
+  "neblina_6h_sp",
+  "rajada_6h_sp",
+  "rajada_24h_sp",
+  "chuva_24h_sp",
+  "cape_24h_sp"
  ],
  "categorias": {
   "empresa": [

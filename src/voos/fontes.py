@@ -3,6 +3,7 @@
 Tudo é público e sem chave. O que já foi baixado não é baixado de novo.
 """
 
+import shutil
 import time
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
@@ -87,11 +88,16 @@ def ultimo_mes_publicado(depois_de: str) -> str | None:
 
 
 def baixar_aerodromos() -> None:
+    """Se o site da ANAC não responder, usa a cópia do repositório: a lista quase não muda."""
     if config.AERODROMOS_CSV.exists():
         return
-    with httpx.Client(timeout=60, follow_redirects=True) as cliente:
-        if not _baixar(cliente, URL_AERODROMOS, config.AERODROMOS_CSV):
-            raise RuntimeError("A lista de aeródromos da ANAC mudou de endereço.")
+    try:
+        with httpx.Client(timeout=30, follow_redirects=True) as cliente:
+            if not _baixar(cliente, URL_AERODROMOS, config.AERODROMOS_CSV):
+                raise RuntimeError("A lista de aeródromos da ANAC mudou de endereço.")
+    except httpx.HTTPError as erro:
+        print(f"Lista de aeródromos: a ANAC não respondeu ({erro!r}). Usando a cópia.", flush=True)
+        shutil.copyfile(config.AERODROMOS_COPIA, config.AERODROMOS_CSV)
 
 
 def maiores_aeroportos(quantos: int) -> pd.DataFrame:

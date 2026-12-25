@@ -17,14 +17,14 @@ Teste com 393 mil voos de maio a outubro de 2026, que o modelo não viu:
 |---|---|---|
 | Mesma taxa para todos | – | 7,9% (a média) |
 | Consulta ao histórico da mesma empresa, rota e horário | 0,636 | 14,9% |
-| Regressão logística | 0,655 | 17,0% |
-| **LightGBM (modelo final)** | **0,675** | **18,9%** |
+| Regressão logística | 0,654 | 17,4% |
+| **LightGBM (modelo final)** | **0,681** | **19,8%** |
 
-- O ganho de ROC AUC sobre a consulta ao histórico fica entre 0,025 e 0,050 (intervalo de 95%, com
+- O ganho de ROC AUC sobre a consulta ao histórico fica entre 0,030 e 0,059 (intervalo de 95%, com
   sorteio por dia) e aparece nos seis meses. Olhando mais para trás, porém, há meses em que ele
   perde: veja [Monitoramento](#monitoramento).
-- As probabilidades são confiáveis: no décimo de maior risco, a previsão média foi 17,5% e
-  atrasaram 18,9%.
+- As probabilidades são confiáveis: no décimo de maior risco, a previsão média foi 19,5% e
+  atrasaram 19,8%.
 - **É um modelo útil, não uma bola de cristal.** Ele separa voos de risco baixo e alto, mas mesmo
   entre os de maior risco cerca de quatro em cada cinco não atrasam. Boa parte dos atrasos
   nasce no próprio dia (manutenção, tripulação, avião que chegou tarde) e ninguém sabe na véspera.
@@ -43,7 +43,8 @@ mês M só enxerga:
 | Tempo | A **previsão feita um dia antes** de cada hora, não o tempo que fez |
 
 O teste repete o uso real: para prever cada mês, o modelo é treinado de novo só com o que já estava
-publicado. Os parâmetros foram escolhidos em outro período (janeiro a abril de 2026).
+publicado. As escolhas usaram só meses anteriores ao teste: os parâmetros, de janeiro a abril de 2026,
+e os atributos novos, de abril de 2025 a abril de 2026.
 
 Um teste automático protege essa regra: ele inverte todos os atrasos ainda não publicados e exige
 que os atributos do voo não mudem.
@@ -52,12 +53,37 @@ que os atributos do voo não mudem.
 
 | Mudança | ROC AUC | Diferença para o modelo (IC de 95%) |
 |---|---|---|
-| Sem previsão do tempo | 0,656 | perde de 0,009 a 0,029 |
-| Sem histórico de atrasos | 0,670 | perde de 0,001 a 0,008 |
-| Com os atrasos de 8 a 2 dias antes | 0,675 | nenhuma (de -0,005 a +0,005) |
+| Sem previsão do tempo | 0,662 | perde de 0,007 a 0,033 |
+| Sem histórico de atrasos | 0,672 | perde de 0,006 a 0,013 |
+| Com os atrasos de 8 a 2 dias antes | 0,683 | nenhuma clara (de -0,002 a +0,004) |
 
 A previsão do tempo é o que mais ajuda, sobretudo nos voos que saem de São Paulo ou Campinas ou
-chegam lá: o ROC AUC sobe de 0,648 para 0,673. Nos demais, sobe de 0,622 para 0,635. E esperar a publicação da ANAC não custa desempenho: dados diários não melhorariam o modelo.
+chegam lá: o ROC AUC sobe de 0,656 para 0,681. Nos demais, sobe de 0,627 para 0,640.
+E esperar a publicação da ANAC não custa desempenho: dados diários não melhorariam o modelo.
+
+### O vendaval que o modelo não via
+
+Dezembro de 2025 foi o pior mês do acompanhamento: 15,6% dos voos atrasaram, e a primeira versão do
+modelo previu 8,3%. Olhando dia a dia, o problema estava concentrado: em 10 e 11 de dezembro,
+**cerca de metade dos voos do país atrasou**. A previsão da véspera já mostrava rajadas de 91 km/h em
+São Paulo no dia 10. O modelo só conhecia o vento na hora da partida e da chegada, nos aeroportos do
+próprio voo. Um voo de Recife para Salvador não sabia do vendaval que estava parando a malha.
+
+Até abril de 2026, os dois dias de maior rajada prevista em São Paulo (10 de dezembro e 22 de
+setembro de 2025) estavam entre os quatro com mais atrasos. O pior de todos, 11 de dezembro, foi o
+dia seguinte ao vendaval. Daí saíram sete atributos novos: a maior rajada das últimas 6 horas em São
+Paulo, na origem e no destino; a rajada, a chuva e a instabilidade das últimas 24 horas em São Paulo;
+e o mês do ano. O resultado nos meses de teste, que não participaram da escolha:
+
+| Versão | ROC AUC | Atrasos entre os 10% de maior risco |
+|---|---|---|
+| Anterior | 0,675 | 18,9% |
+| **Atual** | **0,681** | **19,8%** |
+
+O ganho fica entre 0,003 e 0,010 (IC de 95%) e aparece nos seis meses.
+
+Na validação, três ideias não trouxeram ganho a mais e ficaram de fora: treinar também com 2022 e 2023, usar
+o tempo nas bases de cada empresa e dar mais peso aos meses recentes.
 
 ## Como rodar
 
@@ -94,12 +120,12 @@ curl -X POST http://localhost:8000/previsoes -H "Content-Type: application/json"
 
 ```json
 {
-  "risco": 0.0782,
+  "risco": 0.0827,
   "media_recente": 0.0788,
   "usou_previsao_do_tempo": false,
   "motivos": [
-    {"grupo": "Horário", "fator": 1.262},
-    {"grupo": "Aeroportos", "fator": 1.148},
+    {"grupo": "Aeroportos", "fator": 1.291},
+    {"grupo": "Horário", "fator": 1.263},
     "..."
   ],
   "dados_ate": "2026-10"
@@ -115,7 +141,8 @@ Fator acima de 1 aumenta o risco, e abaixo de 1 diminui.
 | `GET /saude` | Diz se o serviço está de pé e até que mês vão os dados |
 
 Se a data estiver longe demais para ter previsão do tempo, ou se o serviço de clima estiver fora do
-ar, a API responde sem ela e avisa em `usou_previsao_do_tempo`. Painel, API e terminal usam o mesmo código de previsão.
+ar, a API responde sem ela e avisa em `usou_previsao_do_tempo`. Painel, API e terminal usam
+o mesmo código de previsão.
 
 ### Refazer tudo do zero
 
@@ -148,7 +175,7 @@ flowchart LR
 |---|---|
 | `src/voos/fontes.py` | Baixa os dados, com novas tentativas e respeito ao limite de uso |
 | `src/voos/limpeza.py` | Um registro por voo doméstico de passageiros realizado |
-| `src/voos/atributos.py` | Os 32 atributos, com a mesma conta no treino e no uso |
+| `src/voos/atributos.py` | Os 39 atributos, com a mesma conta no treino e no uso |
 | `src/voos/modelo.py` | LightGBM e as referências que ele precisa superar |
 | `src/voos/avaliacao.py` | Ajuste, teste mês a mês, experimentos e intervalos |
 | `src/voos/retreino.py` | Conferência do mês novo e comparação entre o modelo atual e o candidato |
@@ -170,7 +197,7 @@ Quando a ANAC publica um mês novo, o GitHub Actions refaz o caminho inteiro sem
    atualiza.
 
 Mesmo quando o modelo é mantido, o histórico de atrasos que ele consulta é atualizado. As decisões
-ficam guardadas em `modelos/retreinos.json`.
+ficam guardadas em `modelos/retreinos.json`, criado no primeiro retreino.
 
 Para ensaiar sem esperar a ANAC, rode o workflow **Retreino mensal** com a opção *ensaio*: ele volta
 o modelo um mês, trata o último mês como novo e mostra o relatório, sem abrir PR.
@@ -190,13 +217,15 @@ Para ter com o que comparar, os 19 meses de abril de 2025 a outubro de 2026 fora
 cada um previsto por um modelo treinado só com o que já estava publicado. Isso mostrou o que o teste
 de seis meses não mostrava:
 
-- **O modelo ganhou em 15 dos 19 meses.** Perdeu em julho e agosto de 2025, quando ainda tinha pouco
-  mais de um ano de treino, e em fevereiro e março de 2026.
-- **Ele demora a perceber que o nível mudou.** Em dezembro de 2025 previu 8,3% de atrasos e houve
-  15,6%. Depois, já com dezembro no histórico, exagerou em fevereiro: 11,2% contra 7,8%.
+- **O modelo ganha em 17 dos 19 meses.** Perde em agosto e, por muito pouco, em novembro de 2025. A
+  primeira versão ganhava em 15.
+- **O nível ainda escapa em meses atípicos.** Em dezembro de 2025 ele prevê 10,6% de atrasos, e houve
+  15,6%. A primeira versão previa 8,3%.
+- **O mês do ano ajuda, mas cobra um preço.** Com só um ou dois anos de cada mês no treino, ele
+  exagerou em novembro de 2025: previu 10,1% porque o de 2024 tinha sido ruim, e houve 7,3%.
 
-Esse atraso em acompanhar o nível é o principal ponto a melhorar na etapa 5. O limite de 1,4 foi
-escolhido olhando esses mesmos meses, então a prova dele são os próximos.
+O vento e o mês do ano foram escolhidos olhando os meses até abril de 2026, e o limite de 1,4, todos
+os 19. A prova deles são os próximos meses.
 
 ## Etapas
 
@@ -205,7 +234,7 @@ escolhido olhando esses mesmos meses, então a prova dele são os próximos.
 - [x] **2. Retreino mensal**: o mês novo da ANAC entra sozinho, e o modelo só é trocado se melhorar
 - [x] **3. Monitoramento**: o que foi previsto contra o que aconteceu, com aviso quando piorar
 - [x] **4. API e Docker**: o modelo como serviço
-- [ ] **5. Modelo melhor**: novas fontes e a previsão de quanto o voo vai atrasar
+- [ ] **5. Modelo melhor**: o vento e a época do ano já entraram; falta prever quanto o voo vai atrasar
 
 ## Limites
 

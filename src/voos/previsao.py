@@ -36,6 +36,7 @@ GRUPOS = {
     "Empresa": ["empresa", "taxa_empresa", "taxa_empresa_origem"],
     "Horário": ["hora_local", "taxa_empresa_faixa", "taxa_origem_faixa"],
     "Dia da semana e feriados": ["dia_semana", "dias_do_feriado"],
+    "Época do ano": ["mes_do_ano"],
     "Rota": [
         "distancia_km",
         "duracao_min",
