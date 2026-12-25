@@ -56,11 +56,21 @@ def test_falha_permanente_nao_deixa_arquivo_pela_metade(rede, tmp_path):
     assert not list(tmp_path.glob("*.csv"))
 
 
+def test_painel_nao_fica_esperando_o_limite_do_open_meteo(rede):
+    """No download, 429 espera um minuto. Com alguém olhando a página, falha na hora."""
+    pedidos = []
+    rede(lambda pedido: pedidos.append(pedido) or httpx.Response(429))
+    with pytest.raises(RuntimeError, match="não respondeu"):
+        fontes.previsao_do_tempo(-27.6, -48.5, date(2026, 12, 25))
+    assert len(pedidos) == 1
+
+
 def test_limite_do_open_meteo_espera_e_tenta_de_novo(rede):
     horas = {"time": ["2026-12-25T00:00"], **{v: [1.0] for v in config.VARIAVEIS_CLIMA}}
     respostas = iter([httpx.Response(429), httpx.Response(200, json={"hourly": horas})])
     rede(lambda _: next(respostas))
-    assert len(fontes.previsao_do_tempo(-27.6, -48.5, date(2026, 12, 25))) == 1
+    with httpx.Client() as cliente:
+        assert fontes._pedir_clima(cliente, "https://exemplo", {}) == horas
 
 
 def test_clima_estendido_nao_repete_horas(rede, tmp_path, monkeypatch):
