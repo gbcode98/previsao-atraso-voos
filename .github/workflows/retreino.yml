@@ -77,7 +77,7 @@ jobs:
           python scripts/conferir_painel.py
           pytest
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: steps.novidade.outputs.mes != ''
         with:
           name: retreino
@@ -100,7 +100,7 @@ jobs:
       MES: ${{ needs.treinar.outputs.mes }}
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: retreino
           path: retreino
