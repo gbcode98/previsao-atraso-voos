@@ -43,8 +43,8 @@ mês M só enxerga:
 | Tempo | A **previsão feita um dia antes** de cada hora, não o tempo que fez |
 
 O teste repete o uso real: para prever cada mês, o modelo é treinado de novo só com o que já estava
-publicado. Os parâmetros foram escolhidos em outro período (janeiro a abril de 2026), e os atributos
-também: nada foi decidido olhando os meses de teste.
+publicado. As escolhas usaram só meses anteriores ao teste: os parâmetros, de janeiro a abril de 2026,
+e os atributos novos, de abril de 2025 a abril de 2026.
 
 Um teste automático protege essa regra: ele inverte todos os atrasos ainda não publicados e exige
 que os atributos do voo não mudem.
@@ -58,20 +58,22 @@ que os atributos do voo não mudem.
 | Com os atrasos de 8 a 2 dias antes | 0,683 | nenhuma clara (de -0,002 a +0,004) |
 
 A previsão do tempo é o que mais ajuda, sobretudo nos voos que saem de São Paulo ou Campinas ou
-chegam lá: o ROC AUC sobe de 0,656 para 0,681. Nos demais, sobe de 0,627 para 0,640. E esperar a publicação da ANAC não custa desempenho: dados diários não melhorariam o modelo.
+chegam lá: o ROC AUC sobe de 0,656 para 0,681. Nos demais, sobe de 0,627 para 0,640.
+E esperar a publicação da ANAC não custa desempenho: dados diários não melhorariam o modelo.
 
 ### O vendaval que o modelo não via
 
 Dezembro de 2025 foi o pior mês do acompanhamento: 15,6% dos voos atrasaram, e a primeira versão do
 modelo previu 8,3%. Olhando dia a dia, o problema estava concentrado: em 10 e 11 de dezembro,
-**metade dos voos do país atrasou**. A previsão da véspera já mostrava rajadas de 91 km/h em São
-Paulo no dia 10, mas o modelo só olhava chuva, instabilidade e neblina de lá, e não o vento.
+**cerca de metade dos voos do país atrasou**. A previsão da véspera já mostrava rajadas de 91 km/h em
+São Paulo no dia 10. O modelo só conhecia o vento na hora da partida e da chegada, nos aeroportos do
+próprio voo. Um voo de Recife para Salvador não sabia do vendaval que estava parando a malha.
 
 Até abril de 2026, os dois dias de maior rajada prevista em São Paulo (10 de dezembro e 22 de
 setembro de 2025) estavam entre os quatro com mais atrasos. O pior de todos, 11 de dezembro, foi o
-dia seguinte ao vendaval. Daí saíram sete atributos novos: as rajadas em São Paulo, na origem e no destino, o tempo das
-últimas 24 horas em São Paulo e o mês do ano. O resultado nos meses de teste, que não participaram
-da escolha:
+dia seguinte ao vendaval. Daí saíram sete atributos novos: a maior rajada das últimas 6 horas em São
+Paulo, na origem e no destino; a rajada, a chuva e a instabilidade das últimas 24 horas em São Paulo;
+e o mês do ano. O resultado nos meses de teste, que não participaram da escolha:
 
 | Versão | ROC AUC | Atrasos entre os 10% de maior risco |
 |---|---|---|
@@ -80,7 +82,7 @@ da escolha:
 
 O ganho fica entre 0,003 e 0,010 (IC de 95%) e aparece nos seis meses.
 
-Na validação, três ideias não trouxeram ganho e ficaram de fora: treinar também com 2022 e 2023, usar
+Na validação, três ideias não trouxeram ganho a mais e ficaram de fora: treinar também com 2022 e 2023, usar
 o tempo nas bases de cada empresa e dar mais peso aos meses recentes.
 
 ## Como rodar
@@ -139,7 +141,8 @@ Fator acima de 1 aumenta o risco, e abaixo de 1 diminui.
 | `GET /saude` | Diz se o serviço está de pé e até que mês vão os dados |
 
 Se a data estiver longe demais para ter previsão do tempo, ou se o serviço de clima estiver fora do
-ar, a API responde sem ela e avisa em `usou_previsao_do_tempo`. Painel, API e terminal usam o mesmo código de previsão.
+ar, a API responde sem ela e avisa em `usou_previsao_do_tempo`. Painel, API e terminal usam
+o mesmo código de previsão.
 
 ### Refazer tudo do zero
 
@@ -194,7 +197,7 @@ Quando a ANAC publica um mês novo, o GitHub Actions refaz o caminho inteiro sem
    atualiza.
 
 Mesmo quando o modelo é mantido, o histórico de atrasos que ele consulta é atualizado. As decisões
-ficam guardadas em `modelos/retreinos.json`.
+ficam guardadas em `modelos/retreinos.json`, criado no primeiro retreino.
 
 Para ensaiar sem esperar a ANAC, rode o workflow **Retreino mensal** com a opção *ensaio*: ele volta
 o modelo um mês, trata o último mês como novo e mostra o relatório, sem abrir PR.
