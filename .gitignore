@@ -1,0 +1,13 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+
+# Dados baixados e tabelas geradas (refeitos com `voos baixar` e `voos preparar`)
+dados/

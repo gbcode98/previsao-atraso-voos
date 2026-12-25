@@ -1,0 +1,173 @@
+"""Download das fontes: VRA e aeródromos (ANAC) e previsão do tempo da véspera (Open-Meteo).
+
+Tudo é público e sem chave. O que já foi baixado não é baixado de novo.
+"""
+
+import time
+from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
+from pathlib import Path
+
+import duckdb
+import httpx
+import pandas as pd
+
+from voos import config
+
+URL_VRA = "https://siros.anac.gov.br/siros/registros/diversos/vra/{ano}/VRA_{ano}_{mes:02d}.csv"
+URL_AERODROMOS = (
+    "https://sistemas.anac.gov.br/dadosabertos/Aerodromos/"
+    "Aer%C3%B3dromos%20P%C3%BAblicos/Lista%20de%20aer%C3%B3dromos%20p%C3%BAblicos/"
+    "AerodromosPublicos.csv"
+)
+URL_PREVISAO_PASSADA = "https://previous-runs-api.open-meteo.com/v1/forecast"
+URL_PREVISAO = "https://api.open-meteo.com/v1/forecast"
+
+# O arquivo de previsões passadas do Open-Meteo começa no fim de janeiro de 2024.
+INICIO_CLIMA = date(2024, 2, 1)
+DIAS_POR_PEDIDO = 90
+# Limite gratuito: 600 chamadas por minuto, e cada 14 dias de dados contam como uma chamada.
+CHAMADAS_POR_MINUTO = 500
+
+
+def meses(inicio: str, fim: str) -> list[str]:
+    """Meses entre `inicio` e `fim` (AAAA-MM), com os dois incluídos."""
+    return [str(p) for p in pd.period_range(inicio, fim, freq="M")]
+
+
+def _baixar(cliente: httpx.Client, url: str, destino: Path, tentativas: int = 4) -> bool:
+    """Baixa para um arquivo temporário e só então renomeia. Devolve False em 404."""
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    parcial = destino.with_suffix(destino.suffix + ".parte")
+    for tentativa in range(tentativas):
+        try:
+            with cliente.stream("GET", url) as resposta:
+                if resposta.status_code == 404:
+                    return False
+                resposta.raise_for_status()
+                with parcial.open("wb") as saida:
+                    for pedaco in resposta.iter_bytes():
+                        saida.write(pedaco)
+            parcial.replace(destino)
+            return True
+        except httpx.HTTPError:
+            if tentativa == tentativas - 1:
+                raise
+            time.sleep(3 * 2**tentativa)
+    return False
+
+
+def baixar_vra(lista_meses: Iterable[str]) -> list[str]:
+    """Baixa os meses que faltam e devolve os que a ANAC ainda não publicou."""
+
+    def um(mes: str) -> str | None:
+        ano, numero = map(int, mes.split("-"))
+        destino = config.BRUTO_VRA / f"VRA_{ano}_{numero:02d}.csv"
+        if destino.exists():
+            return None
+        ok = _baixar(cliente, URL_VRA.format(ano=ano, mes=numero), destino)
+        print(f"VRA {mes}: {'ok' if ok else 'ainda não publicado'}", flush=True)
+        return None if ok else mes
+
+    with httpx.Client(timeout=120, follow_redirects=True) as cliente, ThreadPoolExecutor(4) as fila:
+        return [mes for mes in fila.map(um, lista_meses) if mes]
+
+
+def baixar_aerodromos() -> None:
+    if config.AERODROMOS_CSV.exists():
+        return
+    with httpx.Client(timeout=60, follow_redirects=True) as cliente:
+        if not _baixar(cliente, URL_AERODROMOS, config.AERODROMOS_CSV):
+            raise RuntimeError("A lista de aeródromos da ANAC mudou de endereço.")
+
+
+def maiores_aeroportos(quantos: int) -> pd.DataFrame:
+    """Aeroportos com mais partidas domésticas na base, com latitude e longitude."""
+    return duckdb.sql(
+        f"""
+        select origem as aeroporto, any_value(origem_lat) as lat, any_value(origem_lon) as lon
+        from '{config.VOOS.as_posix()}'
+        group by 1 order by count(*) desc, 1 limit {int(quantos)}
+        """
+    ).df()
+
+
+def _periodos(inicio: date, fim: date) -> Iterable[tuple[date, date]]:
+    while inicio <= fim:
+        ate = min(inicio + timedelta(days=DIAS_POR_PEDIDO - 1), fim)
+        yield inicio, ate
+        inicio = ate + timedelta(days=1)
+
+
+def _pedir_clima(cliente: httpx.Client, url: str, parametros: dict) -> dict:
+    for tentativa in range(5):
+        try:
+            resposta = cliente.get(url, params=parametros)
+            if resposta.status_code == 429:
+                time.sleep(60)
+                continue
+            resposta.raise_for_status()
+            return resposta.json()["hourly"]
+        except httpx.TransportError:
+            time.sleep(3 * 2**tentativa)
+    raise RuntimeError("O Open-Meteo não respondeu depois de 5 tentativas.")
+
+
+def baixar_clima(fim: date, inicio: date = INICIO_CLIMA) -> None:
+    """Previsão feita na véspera para cada hora, por aeroporto, em Parquet (horas em UTC)."""
+    config.BRUTO_CLIMA.mkdir(parents=True, exist_ok=True)
+    variaveis = [f"{v}_previous_day1" for v in config.VARIAVEIS_CLIMA]
+    with httpx.Client(timeout=120) as cliente:
+        for a in maiores_aeroportos(config.AEROPORTOS_COM_CLIMA).itertuples():
+            for de, ate in _periodos(inicio, fim):
+                destino = config.BRUTO_CLIMA / f"{a.aeroporto}_{de}_{ate}.parquet"
+                if destino.exists():
+                    continue
+                comeco = time.monotonic()
+                horas = _pedir_clima(
+                    cliente,
+                    URL_PREVISAO_PASSADA,
+                    {
+                        "latitude": a.lat,
+                        "longitude": a.lon,
+                        "hourly": ",".join(variaveis),
+                        "start_date": str(de),
+                        "end_date": str(ate),
+                        "timezone": "UTC",
+                    },
+                )
+                tabela = pd.DataFrame(horas).rename(
+                    columns=dict(zip(variaveis, config.VARIAVEIS_CLIMA, strict=True))
+                )
+                tabela["hora_utc"] = pd.to_datetime(tabela.pop("time"))
+                tabela.insert(0, "aeroporto", a.aeroporto)
+                tabela.to_parquet(destino, index=False)
+                # O último período cresce a cada mês; a versão curta repetiria as mesmas horas.
+                for antigo in config.BRUTO_CLIMA.glob(f"{a.aeroporto}_{de}_*.parquet"):
+                    if antigo != destino:
+                        antigo.unlink()
+                chamadas = ((ate - de).days + 1) / 14
+                espera = chamadas * 60 / CHAMADAS_POR_MINUTO - (time.monotonic() - comeco)
+                time.sleep(max(0, espera))
+            print(f"clima {a.aeroporto}: ok", flush=True)
+
+
+def previsao_do_tempo(lat: float, lon: float, dia: date) -> pd.DataFrame:
+    """Previsão atual para a véspera, o dia e o dia seguinte (horas em UTC)."""
+    with httpx.Client(timeout=20) as cliente:
+        horas = _pedir_clima(
+            cliente,
+            URL_PREVISAO,
+            {
+                "latitude": lat,
+                "longitude": lon,
+                "hourly": ",".join(config.VARIAVEIS_CLIMA),
+                "start_date": str(dia - timedelta(days=1)),
+                "end_date": str(dia + timedelta(days=1)),
+                "timezone": "UTC",
+            },
+        )
+    tabela = pd.DataFrame(horas)
+    tabela["hora_utc"] = pd.to_datetime(tabela.pop("time"))
+    return tabela

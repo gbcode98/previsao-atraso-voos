@@ -1,0 +1,4 @@
+# Tudo em LF no repositório, independentemente do sistema de quem edita.
+* text=auto eol=lf
+*.png binary
+*.parquet binary
