@@ -20,7 +20,7 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: pyproject.toml
-      - run: pip install -e ".[painel,dev]"
+      - run: pip install -e ".[painel,api,dev]"
       - run: ruff check .
       - run: ruff format --check .
       - run: pytest
@@ -37,3 +37,31 @@ jobs:
       - run: apt-get update && xargs apt-get install -y --no-install-recommends < packages.txt
       - run: pip install -r requirements.txt
       - run: python scripts/conferir_painel.py
+
+  # Constrói a imagem da API e confere o contêiner de pé contra o código do repositório.
+  imagem:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e .
+      - run: docker build -t voos-api .
+      - run: docker run -d --name api -p 8000:8000 --read-only --tmpfs /tmp voos-api
+      - run: python scripts/conferir_api.py http://127.0.0.1:8000
+      - name: Usuário comum e verificação de saúde
+        run: |
+          test "$(docker exec api id -un)" = voos
+          for _ in $(seq 40); do
+            estado=$(docker inspect -f '{{.State.Health.Status}}' api)
+            [ "$estado" = healthy ] && break
+            sleep 1
+          done
+          echo "saúde: $estado, tamanho: $(docker image inspect -f '{{.Size}}' voos-api | numfmt --to=si)"
+          test "$estado" = healthy
+      - if: failure()
+        run: docker logs api
