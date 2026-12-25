@@ -1,0 +1,137 @@
+# Meu voo vai atrasar?
+
+Modelo de machine learning que estima, cerca de um dia antes, a chance de um voo doméstico no
+Brasil sair com **mais de 30 minutos de atraso**. Usa 2,2 milhões de voos da ANAC e a previsão do
+tempo do Open-Meteo. Tudo é gratuito, sem chave e sem cadastro.
+
+![Painel com o risco de um voo, o risco por horário e o que pesou na previsão](docs/meu-voo.png)
+
+## Resultado
+
+Teste com 393 mil voos de maio a outubro de 2026, que o modelo não viu:
+
+| Previsão | ROC AUC | Atrasos entre os 10% de maior risco |
+|---|---|---|
+| Mesma taxa para todos | – | 7,9% (a média) |
+| Consulta ao histórico da mesma empresa, rota e horário | 0,636 | 14,9% |
+| Regressão logística | 0,655 | 17,0% |
+| **LightGBM (modelo final)** | **0,675** | **18,9%** |
+
+- O ganho de ROC AUC sobre a consulta ao histórico fica entre 0,025 e 0,050 (intervalo de 95%, com
+  sorteio por dia) e aparece nos seis meses.
+- As probabilidades são confiáveis: no décimo de maior risco, a previsão média foi 17,5% e
+  atrasaram 18,9%.
+- **É um modelo útil, não uma bola de cristal.** Ele separa voos de risco baixo e alto, mas mesmo
+  entre os de maior risco cerca de quatro em cada cinco não atrasam. Boa parte dos atrasos
+  nasce no próprio dia (manutenção, tripulação, avião que chegou tarde) e ninguém sabe na véspera.
+
+![Calibração do modelo e comparação mês a mês com o histórico](docs/confianca.png)
+
+## O cuidado principal: só usar o que se sabia antes do voo
+
+É fácil chegar a uma nota alta com informação que não existiria na hora de prever. Aqui, um voo do
+mês M só enxerga:
+
+| Informação | Até quando |
+|---|---|
+| Empresa, rota, horário, feriados | Estão na passagem e no calendário |
+| Histórico de atrasos | Mês **M-2**, o último que a ANAC garantidamente já publicou |
+| Tempo | A **previsão feita um dia antes** de cada hora, não o tempo que fez |
+
+O teste repete o uso real: para prever cada mês, o modelo é treinado de novo só com o que já estava
+publicado. Os parâmetros foram escolhidos em outro período (janeiro a abril de 2026).
+
+Um teste automático protege essa regra: ele inverte todos os atrasos ainda não publicados e exige
+que os atributos do voo não mudem.
+
+### O que os experimentos mostraram
+
+| Mudança | ROC AUC | Diferença para o modelo (IC de 95%) |
+|---|---|---|
+| Sem previsão do tempo | 0,656 | perde de 0,009 a 0,029 |
+| Sem histórico de atrasos | 0,670 | perde de 0,001 a 0,008 |
+| Com os atrasos de 8 a 2 dias antes | 0,675 | nenhuma (de -0,005 a +0,005) |
+
+A previsão do tempo é o que mais ajuda, sobretudo nos voos que saem de São Paulo ou Campinas ou
+chegam lá: o ROC AUC sobe de 0,648 para 0,673. Nos demais, sobe de 0,622 para 0,635. E esperar a publicação da ANAC não custa desempenho: dados diários não melhorariam o modelo.
+
+## Como rodar
+
+Precisa de Python 3.12 ou mais novo.
+
+```bash
+git clone https://github.com/gbcode98/previsao-atraso-voos.git
+cd previsao-atraso-voos
+pip install -e ".[painel]"
+voos painel
+```
+
+O modelo treinado está no repositório, então o painel abre sem baixar os dados. Pelo terminal
+(siglas da ANAC e hora local da origem):
+
+```bash
+voos prever GLO SBFL SBGR 2027-01-15T18:30
+```
+
+### Refazer tudo do zero
+
+```bash
+voos baixar      # cerca de 900 MB da ANAC e a previsão do tempo de 40 aeroportos
+voos preparar    # limpa os voos e calcula os atributos
+voos ajustar     # escolhe os parâmetros na validação
+voos testar      # mede o modelo mês a mês
+voos treinar     # treina o modelo final com todos os dados
+```
+
+O download da previsão do tempo levou 12 minutos, porque respeita o limite do serviço gratuito. O
+restante levou 11 minutos em um computador com 12 núcleos.
+
+## Como funciona
+
+```mermaid
+flowchart LR
+    A[ANAC<br/>voos previstos e realizados] --> C[DuckDB<br/>limpeza e atributos]
+    B[Open-Meteo<br/>previsão da véspera] --> C
+    C --> D[LightGBM<br/>ajuste, teste e treino]
+    D --> E[modelos/]
+    E --> F[Painel Streamlit]
+    E --> G[voos prever]
+```
+
+| Arquivo | O que faz |
+|---|---|
+| `src/voos/fontes.py` | Baixa os dados, com novas tentativas e respeito ao limite de uso |
+| `src/voos/limpeza.py` | Um registro por voo doméstico de passageiros realizado |
+| `src/voos/atributos.py` | Os 32 atributos, com a mesma conta no treino e no uso |
+| `src/voos/modelo.py` | LightGBM e as referências que ele precisa superar |
+| `src/voos/avaliacao.py` | Ajuste, teste mês a mês, experimentos e intervalos |
+| `src/voos/previsao.py` | Risco de um voo futuro e o que pesou nele |
+| `src/voos/painel/` | O painel |
+
+## Limites
+
+- **Cancelamentos ficam de fora.** O modelo responde "se o voo sair, sai atrasado?".
+- Só entram voos domésticos com horário previsto no registro da ANAC.
+- Os 40 maiores aeroportos têm previsão do tempo; nos demais, o modelo usa só o resto.
+- O modelo foi treinado com a previsão de um dia antes. Para datas mais distantes a previsão do
+  tempo erra mais, e o risco também. Depois de 14 dias, ele não usa o tempo.
+- Em meses fora do padrão o nível geral escapa: em outubro de 2026 a previsão média foi 8,9% e o
+  observado, 8,1%; em junho, 6,6% contra 8,5%.
+- "O que pesou" mostra a conta do modelo, não a causa do atraso.
+
+## Testes
+
+```bash
+pip install -e ".[painel,dev]"
+pytest
+```
+
+Usam dados sintéticos no formato da ANAC, sem rede, e vão do CSV ao painel.
+
+## Fontes
+
+- [Voo Regular Ativo (VRA)](https://www.gov.br/anac/pt-br/assuntos/dados-e-estatisticas/historico-de-voos)
+  e lista de aeródromos públicos, da ANAC.
+- [Open-Meteo](https://open-meteo.com/), dados sob licença CC BY 4.0, gratuito para uso não comercial.
+
+O código está sob a licença MIT.
