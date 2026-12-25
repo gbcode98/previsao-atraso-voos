@@ -30,7 +30,14 @@ NIVEIS = {
     "rota_empresa_faixa": "concat_ws('|', empresa, origem, destino, faixa)",
 }
 
-PASSAGEM = ["hora_local", "dia_semana", "dias_do_feriado", "distancia_km", "duracao_min"]
+PASSAGEM = [
+    "hora_local",
+    "dia_semana",
+    "mes_do_ano",
+    "dias_do_feriado",
+    "distancia_km",
+    "duracao_min",
+]
 HISTORICO = [f"taxa_{n}" for n in NIVEIS] + [
     "voos_rota_empresa_faixa",
     "movimento_origem",
@@ -43,13 +50,20 @@ CLIMA = [
     "nuvens_origem",
     "neblina_origem",
     "chuva_6h_origem",
+    "rajada_6h_origem",
     "chuva_destino",
     "rajada_destino",
     "cape_destino",
     "neblina_destino",
+    "rajada_6h_destino",
     "chuva_6h_sp",
     "cape_6h_sp",
     "neblina_6h_sp",
+    "rajada_6h_sp",
+    # Um vendaval bagunça a malha até o dia seguinte.
+    "rajada_24h_sp",
+    "chuva_24h_sp",
+    "cape_24h_sp",
 ]
 ATRIBUTOS = CATEGORICOS + PASSAGEM + HISTORICO + CLIMA
 
@@ -151,11 +165,16 @@ def carregar_clima(con: duckdb.DuckDBPyConnection, tabela: pd.DataFrame | str) -
             from {origem}
         )
         select *,
-            sum(chuva) over w as chuva_6h, max(cape) over w as cape_6h, min(neblina) over w
-                as neblina_6h
+            sum(chuva) over w6 as chuva_6h, max(cape) over w6 as cape_6h,
+            min(neblina) over w6 as neblina_6h, max(rajada) over w6 as rajada_6h,
+            sum(chuva) over w24 as chuva_24h, max(cape) over w24 as cape_24h,
+            max(rajada) over w24 as rajada_24h
         from horas
-        window w as (partition by aeroporto order by hora_utc
-                     range between interval 5 hours preceding and current row)
+        window
+            w6 as (partition by aeroporto order by hora_utc
+                   range between interval 5 hours preceding and current row),
+            w24 as (partition by aeroporto order by hora_utc
+                    range between interval 23 hours preceding and current row)
         """
     )
     siglas = ", ".join(f"'{a}'" for a in config.AEROPORTOS_SP)
@@ -163,7 +182,10 @@ def carregar_clima(con: duckdb.DuckDBPyConnection, tabela: pd.DataFrame | str) -
         f"""
         create or replace temp table clima_sp as
         select hora_utc, avg(chuva_6h)::float as chuva_6h_sp, avg(cape_6h)::float as cape_6h_sp,
-            avg(neblina_6h)::float as neblina_6h_sp
+            avg(neblina_6h)::float as neblina_6h_sp, avg(chuva_24h)::float as chuva_24h_sp,
+            avg(cape_24h)::float as cape_24h_sp,
+            -- No vento vale o pior dos três: um aeroporto parado já atrasa os outros.
+            max(rajada_6h) as rajada_6h_sp, max(rajada_24h) as rajada_24h_sp
         from clima where aeroporto in ({siglas}) group by 1
         """
     )
@@ -227,6 +249,7 @@ def montar(con: duckdb.DuckDBPyConnection, alvo: str) -> str:
             v.mes::timestamp as mes,
             (hour(local_) + minute(local_) / 60)::float as hora_local,
             isodow(local_)::integer as dia_semana,
+            month(local_)::integer as mes_do_ano,
             cal.dias_do_feriado,
             (2 * 6371 * asin(sqrt(
                 pow(sin(radians(destino_lat - origem_lat) / 2), 2)
@@ -239,10 +262,11 @@ def montar(con: duckdb.DuckDBPyConnection, alvo: str) -> str:
             coalesce(md.movimento, 0) as movimento_destino,
             co.chuva as chuva_origem, co.rajada as rajada_origem, co.cape as cape_origem,
             co.nuvens as nuvens_origem, co.neblina as neblina_origem,
-            co.chuva_6h as chuva_6h_origem,
+            co.chuva_6h as chuva_6h_origem, co.rajada_6h as rajada_6h_origem,
             cd.chuva as chuva_destino, cd.rajada as rajada_destino, cd.cape as cape_destino,
-            cd.neblina as neblina_destino,
-            sp.chuva_6h_sp, sp.cape_6h_sp, sp.neblina_6h_sp
+            cd.neblina as neblina_destino, cd.rajada_6h as rajada_6h_destino,
+            sp.chuva_6h_sp, sp.cape_6h_sp, sp.neblina_6h_sp, sp.rajada_6h_sp,
+            sp.rajada_24h_sp, sp.chuva_24h_sp, sp.cape_24h_sp
         from v
         {juncoes}
         left join historico hg on hg.mes_ref = v.mes and hg.nivel = 'geral'

@@ -84,6 +84,39 @@ def test_clima_e_o_da_hora_do_voo_em_utc(dados_prontos):
     assert voo["chuva_6h_origem"].unique() == pytest.approx([sum(range(5, 11)) + 6 * 0.3])
 
 
+def test_vendaval_em_sao_paulo_pesa_ate_o_dia_seguinte(dados_prontos, tmp_path):
+    clima = clima_sintetico("2024-02-01", "2024-11-01")
+    # Rajada de 90 km/h só em Congonhas, às 12 UTC (9h em Brasília) de 10 de agosto.
+    temporal = (clima["aeroporto"] == "SBSP") & (clima["hora_utc"] == "2024-08-10 12:00")
+    clima.loc[temporal, "wind_gusts_10m"] = 90.0
+    voos = _refazer(tmp_path, clima=clima).query("origem == 'SBFL' and destino == 'SBEG'")
+    voos = voos.set_index(voos["partida_prevista"].dt.strftime("%d %H:%M"))
+
+    def rajadas(coluna: str) -> list[float]:
+        # Antes do vento, 3 e 9 horas depois, e na manhã seguinte (22 e 27 horas depois).
+        horas = ["10 07:15", "10 12:15", "10 18:15", "11 07:15", "11 12:15"]
+        return voos[voos["mes"] == "2024-08-01"].loc[horas, coluna].tolist()
+
+    assert rajadas("rajada_6h_sp") == [20, 90, 20, 20, 20]
+    assert rajadas("rajada_24h_sp") == [20, 90, 90, 90, 20]
+    assert rajadas("rajada_6h_origem") == [20] * 5
+
+
+def test_vento_no_destino_e_o_da_chegada(dados_prontos, tmp_path):
+    clima = clima_sintetico("2024-02-01", "2024-11-01")
+    # O voo das 7:15 chega a Congonhas às 8:30, 11 UTC; o vento começa nessa hora.
+    vento = (clima["aeroporto"] == "SBSP") & (clima["hora_utc"] == "2024-08-10 11:00")
+    clima.loc[vento, "wind_gusts_10m"] = 90.0
+    voos = _refazer(tmp_path, clima=clima)
+    voo = voos[(voos["partida_prevista"] == "2024-08-10 07:15") & (voos["origem"] == "SBFL")]
+    por_destino = voo.set_index("destino")["rajada_6h_destino"]
+    assert (por_destino["SBSP"], por_destino["SBGR"]) == (90, 20)
+
+
+def test_mes_do_ano_e_o_da_partida(dados_prontos):
+    assert (dados_prontos["mes_do_ano"] == dados_prontos["partida_prevista"].dt.month).all()
+
+
 def test_hora_local_usa_o_fuso_da_origem(dados_prontos):
     manaus = dados_prontos[dados_prontos["origem"] == "SBEG"]
     assert set(manaus["hora_local"]) == {6.25, 11.25, 17.25, 20.25}
