@@ -4,6 +4,9 @@ Modelo de machine learning que estima, cerca de um dia antes, a chance de um voo
 Brasil sair com **mais de 30 minutos de atraso**. Usa 2,2 milhões de voos da ANAC e a previsão do
 tempo do Open-Meteo. Tudo é gratuito, sem chave e sem cadastro.
 
+**[Abrir o painel e consultar um voo](https://previsao-atraso-voos-gbcode98.streamlit.app)**
+(se ele estiver dormindo, clique para acordar e espere um pouco)
+
 ![Painel com o risco de um voo, o risco por horário e o que pesou na previsão](docs/meu-voo.png)
 
 ## Resultado
@@ -111,7 +114,7 @@ flowchart LR
 ## Etapas
 
 - [x] Modelo, teste mês a mês e painel local
-- [ ] **1. Painel no ar**: hospedagem gratuita, com link compartilhável para cada voo
+- [x] **1. [Painel no ar](https://previsao-atraso-voos-gbcode98.streamlit.app)**: hospedagem gratuita, com link compartilhável para cada voo
 - [ ] **2. Retreino mensal**: o mês novo da ANAC entra sozinho, e o modelo só é trocado se melhorar
 - [ ] **3. Monitoramento**: o que foi previsto contra o que aconteceu, com aviso quando piorar
 - [ ] **4. API e Docker**: o modelo como serviço
