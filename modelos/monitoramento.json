@@ -1,0 +1,472 @@
+{
+  "meses": [
+    {
+      "mes": "2025-04",
+      "origem": "reconstruido",
+      "voos": 62237,
+      "modelo": {
+        "roc_auc": 0.65125,
+        "pr_auc": 0.12305,
+        "log_loss": 0.24992,
+        "brier_skill": 0.01835,
+        "acerto_top10": 0.14639,
+        "taxa_real": 0.07205,
+        "taxa_prevista": 0.06718
+      },
+      "historico": {
+        "roc_auc": 0.6094,
+        "pr_auc": 0.10055,
+        "log_loss": 0.25747,
+        "brier_skill": -0.00329,
+        "acerto_top10": 0.11988,
+        "taxa_real": 0.07205,
+        "taxa_prevista": 0.09424
+      },
+      "alertas": []
+    },
+    {
+      "mes": "2025-05",
+      "origem": "reconstruido",
+      "voos": 64591,
+      "modelo": {
+        "roc_auc": 0.65554,
+        "pr_auc": 0.09787,
+        "log_loss": 0.21303,
+        "brier_skill": 0.01544,
+        "acerto_top10": 0.11612,
+        "taxa_real": 0.05779,
+        "taxa_prevista": 0.0522
+      },
+      "historico": {
+        "roc_auc": 0.59359,
+        "pr_auc": 0.07624,
+        "log_loss": 0.22654,
+        "brier_skill": -0.02828,
+        "acerto_top10": 0.08918,
+        "taxa_real": 0.05779,
+        "taxa_prevista": 0.09165
+      },
+      "alertas": []
+    },
+    {
+      "mes": "2025-06",
+      "origem": "reconstruido",
+      "voos": 63050,
+      "modelo": {
+        "roc_auc": 0.61313,
+        "pr_auc": 0.09255,
+        "log_loss": 0.22978,
+        "brier_skill": 0.008,
+        "acerto_top10": 0.10024,
+        "taxa_real": 0.06252,
+        "taxa_prevista": 0.0557
+      },
+      "historico": {
+        "roc_auc": 0.60932,
+        "pr_auc": 0.08907,
+        "log_loss": 0.23416,
+        "brier_skill": -0.00788,
+        "acerto_top10": 0.10706,
+        "taxa_real": 0.06252,
+        "taxa_prevista": 0.08743
+      },
+      "alertas": []
+    },
+    {
+      "mes": "2025-07",
+      "origem": "reconstruido",
+      "voos": 66912,
+      "modelo": {
+        "roc_auc": 0.57205,
+        "pr_auc": 0.08136,
+        "log_loss": 0.24352,
+        "brier_skill": -0.01424,
+        "acerto_top10": 0.08713,
+        "taxa_real": 0.06518,
+        "taxa_prevista": 0.07107
+      },
+      "historico": {
+        "roc_auc": 0.59983,
+        "pr_auc": 0.09154,
+        "log_loss": 0.23836,
+        "brier_skill": 0.00317,
+        "acerto_top10": 0.11344,
+        "taxa_real": 0.06518,
+        "taxa_prevista": 0.07602
+      },
+      "alertas": [
+        "Errou mais do que a consulta simples ao histórico."
+      ]
+    },
+    {
+      "mes": "2025-08",
+      "origem": "reconstruido",
+      "voos": 65377,
+      "modelo": {
+        "roc_auc": 0.57435,
+        "pr_auc": 0.06192,
+        "log_loss": 0.20843,
+        "brier_skill": -0.02221,
+        "acerto_top10": 0.06012,
+        "taxa_real": 0.05228,
+        "taxa_prevista": 0.06702
+      },
+      "historico": {
+        "roc_auc": 0.61497,
+        "pr_auc": 0.08069,
+        "log_loss": 0.20297,
+        "brier_skill": 0.0028,
+        "acerto_top10": 0.09699,
+        "taxa_real": 0.05228,
+        "taxa_prevista": 0.06651
+      },
+      "alertas": [
+        "Errou mais do que a consulta simples ao histórico."
+      ]
+    },
+    {
+      "mes": "2025-09",
+      "origem": "reconstruido",
+      "voos": 64005,
+      "modelo": {
+        "roc_auc": 0.66956,
+        "pr_auc": 0.15297,
+        "log_loss": 0.21138,
+        "brier_skill": 0.03702,
+        "acerto_top10": 0.14438,
+        "taxa_real": 0.05889,
+        "taxa_prevista": 0.06414
+      },
+      "historico": {
+        "roc_auc": 0.63966,
+        "pr_auc": 0.09502,
+        "log_loss": 0.21759,
+        "brier_skill": 0.01267,
+        "acerto_top10": 0.11688,
+        "taxa_real": 0.05889,
+        "taxa_prevista": 0.06606
+      },
+      "alertas": []
+    },
+    {
+      "mes": "2025-10",
+      "origem": "reconstruido",
+      "voos": 66237,
+      "modelo": {
+        "roc_auc": 0.66285,
+        "pr_auc": 0.13385,
+        "log_loss": 0.23923,
+        "brier_skill": 0.02574,
+        "acerto_top10": 0.15929,
+        "taxa_real": 0.06881,
+        "taxa_prevista": 0.07151
+      },
+      "historico": {
+        "roc_auc": 0.64507,
+        "pr_auc": 0.1234,
+        "log_loss": 0.24216,
+        "brier_skill": 0.01844,
+        "acerto_top10": 0.1522,
+        "taxa_real": 0.06881,
+        "taxa_prevista": 0.06037
+      },
+      "alertas": []
+    },
+    {
+      "mes": "2025-11",
+      "origem": "reconstruido",
+      "voos": 62257,
+      "modelo": {
+        "roc_auc": 0.66067,
+        "pr_auc": 0.12958,
+        "log_loss": 0.25134,
+        "brier_skill": 0.02201,
+        "acerto_top10": 0.16,
+        "taxa_real": 0.07337,
+        "taxa_prevista": 0.07007
+      },
+      "historico": {
+        "roc_auc": 0.61704,
+        "pr_auc": 0.11275,
+        "log_loss": 0.25722,
+        "brier_skill": 0.01103,
+        "acerto_top10": 0.13446,
+        "taxa_real": 0.07337,
+        "taxa_prevista": 0.06106
+      },
+      "alertas": []
+    },
+    {
+      "mes": "2025-12",
+      "origem": "reconstruido",
+      "voos": 66335,
+      "modelo": {
+        "roc_auc": 0.66945,
+        "pr_auc": 0.29166,
+        "log_loss": 0.43629,
+        "brier_skill": 0.00783,
+        "acerto_top10": 0.35278,
+        "taxa_real": 0.15588,
+        "taxa_prevista": 0.08274
+      },
+      "historico": {
+        "roc_auc": 0.60317,
+        "pr_auc": 0.21109,
+        "log_loss": 0.48259,
+        "brier_skill": -0.05406,
+        "acerto_top10": 0.25026,
+        "taxa_real": 0.15588,
+        "taxa_prevista": 0.06073
+      },
+      "alertas": [
+        "Subestimou o risco: previu 8,3% de atrasos e aconteceram 15,6%."
+      ]
+    },
+    {
+      "mes": "2026-01",
+      "origem": "reconstruido",
+      "voos": 68196,
+      "modelo": {
+        "roc_auc": 0.67275,
+        "pr_auc": 0.16071,
+        "log_loss": 0.26924,
+        "brier_skill": 0.03044,
+        "acerto_top10": 0.19739,
+        "taxa_real": 0.0819,
+        "taxa_prevista": 0.091
+      },
+      "historico": {
+        "roc_auc": 0.63694,
+        "pr_auc": 0.14021,
+        "log_loss": 0.27652,
+        "brier_skill": 0.01598,
+        "acerto_top10": 0.18082,
+        "taxa_real": 0.0819,
+        "taxa_prevista": 0.06364
+      },
+      "alertas": []
+    },
+    {
+      "mes": "2026-02",
+      "origem": "reconstruido",
+      "voos": 58664,
+      "modelo": {
+        "roc_auc": 0.65175,
+        "pr_auc": 0.13636,
+        "log_loss": 0.27266,
+        "brier_skill": -0.02155,
+        "acerto_top10": 0.16485,
+        "taxa_real": 0.07804,
+        "taxa_prevista": 0.11187
+      },
+      "historico": {
+        "roc_auc": 0.65836,
+        "pr_auc": 0.14114,
+        "log_loss": 0.26243,
+        "brier_skill": 0.02518,
+        "acerto_top10": 0.17354,
+        "taxa_real": 0.07804,
+        "taxa_prevista": 0.08131
+      },
+      "alertas": [
+        "Errou mais do que a consulta simples ao histórico.",
+        "Exagerou o risco: previu 11,2% de atrasos e aconteceram 7,8%."
+      ]
+    },
+    {
+      "mes": "2026-03",
+      "origem": "reconstruido",
+      "voos": 65849,
+      "modelo": {
+        "roc_auc": 0.65431,
+        "pr_auc": 0.12084,
+        "log_loss": 0.24071,
+        "brier_skill": -0.01484,
+        "acerto_top10": 0.14642,
+        "taxa_real": 0.06603,
+        "taxa_prevista": 0.0935
+      },
+      "historico": {
+        "roc_auc": 0.64635,
+        "pr_auc": 0.10412,
+        "log_loss": 0.23755,
+        "brier_skill": 0.00801,
+        "acerto_top10": 0.125,
+        "taxa_real": 0.06603,
+        "taxa_prevista": 0.08376
+      },
+      "alertas": [
+        "Errou mais do que a consulta simples ao histórico.",
+        "Exagerou o risco: previu 9,4% de atrasos e aconteceram 6,6%."
+      ]
+    },
+    {
+      "mes": "2026-04",
+      "origem": "reconstruido",
+      "voos": 61795,
+      "modelo": {
+        "roc_auc": 0.68899,
+        "pr_auc": 0.16062,
+        "log_loss": 0.27616,
+        "brier_skill": 0.0306,
+        "acerto_top10": 0.20084,
+        "taxa_real": 0.08531,
+        "taxa_prevista": 0.07041
+      },
+      "historico": {
+        "roc_auc": 0.63885,
+        "pr_auc": 0.13439,
+        "log_loss": 0.28206,
+        "brier_skill": 0.01876,
+        "acerto_top10": 0.16362,
+        "taxa_real": 0.08531,
+        "taxa_prevista": 0.08637
+      },
+      "alertas": []
+    },
+    {
+      "mes": "2026-05",
+      "origem": "reconstruido",
+      "voos": 63523,
+      "modelo": {
+        "roc_auc": 0.64885,
+        "pr_auc": 0.10894,
+        "log_loss": 0.22517,
+        "brier_skill": 0.01673,
+        "acerto_top10": 0.13193,
+        "taxa_real": 0.06228,
+        "taxa_prevista": 0.06793
+      },
+      "historico": {
+        "roc_auc": 0.61327,
+        "pr_auc": 0.10278,
+        "log_loss": 0.23309,
+        "brier_skill": -0.00508,
+        "acerto_top10": 0.11666,
+        "taxa_real": 0.06228,
+        "taxa_prevista": 0.0885
+      },
+      "alertas": []
+    },
+    {
+      "mes": "2026-06",
+      "origem": "reconstruido",
+      "voos": 62053,
+      "modelo": {
+        "roc_auc": 0.66286,
+        "pr_auc": 0.16681,
+        "log_loss": 0.2801,
+        "brier_skill": 0.02578,
+        "acerto_top10": 0.19662,
+        "taxa_real": 0.08527,
+        "taxa_prevista": 0.06575
+      },
+      "historico": {
+        "roc_auc": 0.62217,
+        "pr_auc": 0.13579,
+        "log_loss": 0.28428,
+        "brier_skill": 0.01485,
+        "acerto_top10": 0.15407,
+        "taxa_real": 0.08527,
+        "taxa_prevista": 0.0914
+      },
+      "alertas": []
+    },
+    {
+      "mes": "2026-07",
+      "origem": "reconstruido",
+      "voos": 67516,
+      "modelo": {
+        "roc_auc": 0.64358,
+        "pr_auc": 0.11269,
+        "log_loss": 0.23759,
+        "brier_skill": 0.01684,
+        "acerto_top10": 0.12991,
+        "taxa_real": 0.06701,
+        "taxa_prevista": 0.06632
+      },
+      "historico": {
+        "roc_auc": 0.62966,
+        "pr_auc": 0.11859,
+        "log_loss": 0.24174,
+        "brier_skill": 0.00788,
+        "acerto_top10": 0.13657,
+        "taxa_real": 0.06701,
+        "taxa_prevista": 0.08818
+      },
+      "alertas": []
+    },
+    {
+      "mes": "2026-08",
+      "origem": "reconstruido",
+      "voos": 67464,
+      "modelo": {
+        "roc_auc": 0.6885,
+        "pr_auc": 0.16117,
+        "log_loss": 0.25047,
+        "brier_skill": 0.03571,
+        "acerto_top10": 0.18782,
+        "taxa_real": 0.07494,
+        "taxa_prevista": 0.07056
+      },
+      "historico": {
+        "roc_auc": 0.65895,
+        "pr_auc": 0.14096,
+        "log_loss": 0.25475,
+        "brier_skill": 0.02582,
+        "acerto_top10": 0.16187,
+        "taxa_real": 0.07494,
+        "taxa_prevista": 0.07666
+      },
+      "alertas": []
+    },
+    {
+      "mes": "2026-09",
+      "origem": "reconstruido",
+      "voos": 65432,
+      "modelo": {
+        "roc_auc": 0.7029,
+        "pr_auc": 0.21619,
+        "log_loss": 0.30944,
+        "brier_skill": 0.04473,
+        "acerto_top10": 0.26731,
+        "taxa_real": 0.1025,
+        "taxa_prevista": 0.08169
+      },
+      "historico": {
+        "roc_auc": 0.66023,
+        "pr_auc": 0.17566,
+        "log_loss": 0.32131,
+        "brier_skill": 0.01883,
+        "acerto_top10": 0.20816,
+        "taxa_real": 0.1025,
+        "taxa_prevista": 0.07384
+      },
+      "alertas": []
+    },
+    {
+      "mes": "2026-10",
+      "origem": "reconstruido",
+      "voos": 67074,
+      "modelo": {
+        "roc_auc": 0.68177,
+        "pr_auc": 0.16059,
+        "log_loss": 0.26644,
+        "brier_skill": 0.03368,
+        "acerto_top10": 0.198,
+        "taxa_real": 0.08134,
+        "taxa_prevista": 0.08939
+      },
+      "historico": {
+        "roc_auc": 0.66526,
+        "pr_auc": 0.14677,
+        "log_loss": 0.26956,
+        "brier_skill": 0.0259,
+        "acerto_top10": 0.17728,
+        "taxa_real": 0.08134,
+        "taxa_prevista": 0.07355
+      },
+      "alertas": []
+    }
+  ]
+}

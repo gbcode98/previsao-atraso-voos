@@ -9,7 +9,7 @@ import streamlit as st
 from conftest import clima_sintetico
 from streamlit.testing.v1 import AppTest
 
-from voos import atributos, avaliacao, cli, config, fontes, modelo, previsao
+from voos import atributos, avaliacao, cli, config, fontes, modelo, monitoramento, previsao
 from voos.previsao import GRUPOS, Previsor, hoje
 
 
@@ -21,7 +21,8 @@ def treinado(dados_prontos):
         m.setattr(avaliacao, "VALIDACAO", ("2024-07", "2024-08"))
         m.setattr(avaliacao, "TESTE", ("2024-09", "2024-10"))
         m.setattr(avaliacao, "OPCOES", {"pequeno": {"num_leaves": 7}})
-        for comando in ("ajustar", "testar", "treinar"):
+        m.setattr(monitoramento, "PRIMEIRO_MES", "2024-08")
+        for comando in ("ajustar", "testar", "treinar", "reconstruir"):
             cli.main([comando])
     return Previsor()
 
@@ -158,7 +159,7 @@ def abrir_painel(treinado, monkeypatch):
 def test_painel(abrir_painel, com_rede):
     app = abrir_painel(com_rede)
     assert app.metric[0].value.endswith("%")
-    assert len(app.get("vega_lite_chart")) == 4
+    assert len(app.get("vega_lite_chart")) == 6
     assert bool(app.info) != com_rede
     # Trocar a empresa refaz as rotas e a previsão sem erro.
     app.selectbox[0].select("AZU").run()

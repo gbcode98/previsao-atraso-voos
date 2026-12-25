@@ -21,7 +21,8 @@ Teste com 393 mil voos de maio a outubro de 2026, que o modelo não viu:
 | **LightGBM (modelo final)** | **0,675** | **18,9%** |
 
 - O ganho de ROC AUC sobre a consulta ao histórico fica entre 0,025 e 0,050 (intervalo de 95%, com
-  sorteio por dia) e aparece nos seis meses.
+  sorteio por dia) e aparece nos seis meses. Olhando mais para trás, porém, há meses em que ele
+  perde: veja [Monitoramento](#monitoramento).
 - As probabilidades são confiáveis: no décimo de maior risco, a previsão média foi 17,5% e
   atrasaram 18,9%.
 - **É um modelo útil, não uma bola de cristal.** Ele separa voos de risco baixo e alto, mas mesmo
@@ -84,10 +85,11 @@ voos preparar    # limpa os voos e calcula os atributos
 voos ajustar     # escolhe os parâmetros na validação
 voos testar      # mede o modelo mês a mês
 voos treinar     # treina o modelo final com todos os dados
+voos reconstruir # refaz o acompanhamento dos meses passados
 ```
 
 O download da previsão do tempo levou 12 minutos, porque respeita o limite do serviço gratuito. O
-restante levou 11 minutos em um computador com 12 núcleos.
+restante levou 13 minutos em um computador com 12 núcleos.
 
 ## Como funciona
 
@@ -109,6 +111,7 @@ flowchart LR
 | `src/voos/modelo.py` | LightGBM e as referências que ele precisa superar |
 | `src/voos/avaliacao.py` | Ajuste, teste mês a mês, experimentos e intervalos |
 | `src/voos/retreino.py` | Conferência do mês novo e comparação entre o modelo atual e o candidato |
+| `src/voos/monitoramento.py` | O previsto contra o que aconteceu, mês a mês, e os alertas |
 | `src/voos/previsao.py` | Risco de um voo futuro e o que pesou nele |
 | `src/voos/painel/` | O painel |
 
@@ -130,12 +133,35 @@ ficam guardadas em `modelos/retreinos.json`.
 Para ensaiar sem esperar a ANAC, rode o workflow **Retreino mensal** com a opção *ensaio*: ele volta
 o modelo um mês, trata o último mês como novo e mostra o relatório, sem abrir PR.
 
+## Monitoramento
+
+Um modelo publicado envelhece. A cada mês novo, a previsão é comparada com o que aconteceu, e o
+resultado vai para o PR, para o painel (aba *Como ele está indo?*) e, se algo saiu do esperado, para
+uma issue aberta automaticamente. Há dois alertas:
+
+- o modelo **errou mais do que a consulta simples ao histórico**, e então não estaria valendo a pena;
+- o **nível ficou errado**: previu 1,4 vez mais, ou menos, atrasos do que houve.
+
+![Previsto e observado por mês, e a vantagem do modelo sobre o histórico](docs/acompanhamento.png)
+
+Para ter com o que comparar, os 19 meses de abril de 2025 a outubro de 2026 foram reconstruídos,
+cada um previsto por um modelo treinado só com o que já estava publicado. Isso mostrou o que o teste
+de seis meses não mostrava:
+
+- **O modelo ganhou em 15 dos 19 meses.** Perdeu em julho e agosto de 2025, quando ainda tinha pouco
+  mais de um ano de treino, e em fevereiro e março de 2026.
+- **Ele demora a perceber que o nível mudou.** Em dezembro de 2025 previu 8,3% de atrasos e houve
+  15,6%. Depois, já com dezembro no histórico, exagerou em fevereiro: 11,2% contra 7,8%.
+
+Esse atraso em acompanhar o nível é o principal ponto a melhorar na etapa 5. O limite de 1,4 foi
+escolhido olhando esses mesmos meses, então a prova dele são os próximos.
+
 ## Etapas
 
 - [x] Modelo, teste mês a mês e painel local
 - [x] **1. [Painel no ar](https://previsao-atraso-voos-gbcode98.streamlit.app)**: hospedagem gratuita, com link compartilhável para cada voo
 - [x] **2. Retreino mensal**: o mês novo da ANAC entra sozinho, e o modelo só é trocado se melhorar
-- [ ] **3. Monitoramento**: o que foi previsto contra o que aconteceu, com aviso quando piorar
+- [x] **3. Monitoramento**: o que foi previsto contra o que aconteceu, com aviso quando piorar
 - [ ] **4. API e Docker**: o modelo como serviço
 - [ ] **5. Modelo melhor**: novas fontes e a previsão de quanto o voo vai atrasar
 
@@ -146,8 +172,7 @@ o modelo um mês, trata o último mês como novo e mostra o relatório, sem abri
 - Os 40 maiores aeroportos têm previsão do tempo; nos demais, o modelo usa só o resto.
 - O modelo foi treinado com a previsão de um dia antes. Para datas mais distantes a previsão do
   tempo erra mais, e o risco também. Depois de 14 dias, ele não usa o tempo.
-- Em meses fora do padrão o nível geral escapa: em outubro de 2026 a previsão média foi 8,9% e o
-  observado, 8,1%; em junho, 6,6% contra 8,5%.
+- Em meses fora do padrão o nível geral escapa, como mostra o [monitoramento](#monitoramento).
 - "O que pesou" mostra a conta do modelo, não a causa do atraso.
 
 ## Testes

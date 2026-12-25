@@ -4,7 +4,7 @@ import altair as alt
 import numpy as np
 import pandas as pd
 
-AZUL, AZUL_CLARO, VERMELHO = "#257de0", "#b6d5f8", "#ec4647"
+AZUL, AZUL_CLARO, VERMELHO, VERDE = "#257de0", "#b6d5f8", "#ec4647", "#00b894"
 TEXTO, TEXTO_2, GRADE, EIXO = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
 
 
@@ -23,6 +23,11 @@ def _acabamento(grafico: alt.LayerChart, altura: int) -> alt.LayerChart:
     )
 
 
+def _largura(barras: int) -> float | alt.RelativeBandSize:
+    """Fixa com poucas barras; com muitas, parte do espaço, para não se tocarem no celular."""
+    return 22 if barras <= 10 else alt.RelativeBandSize(0.65)
+
+
 def risco_por_hora(horas: pd.DataFrame, media: float) -> alt.LayerChart:
     """Colunas com o risco em cada hora em que a empresa voa; a escolhida fica em destaque.
 
@@ -33,7 +38,7 @@ def risco_por_hora(horas: pd.DataFrame, media: float) -> alt.LayerChart:
     dica = [alt.Tooltip("hora:N", title="Partida"), alt.Tooltip("risco:Q", format=".1%")]
     colunas = (
         alt.Chart(horas)
-        .mark_bar(size=22, cornerRadiusEnd=4)
+        .mark_bar(width=_largura(len(horas)), cornerRadiusEnd=4)
         .encode(
             eixo_x,
             eixo_y,
@@ -146,3 +151,52 @@ def por_mes(meses: pd.DataFrame) -> alt.LayerChart:
         + base.mark_point(size=80, filled=True, stroke="white", strokeWidth=2, opacity=1),
         320,
     )
+
+
+def _eixo_dos_meses() -> alt.X:
+    return alt.X("mes:N", sort=None, title=None, axis=alt.Axis(labelAngle=0, labelOverlap=True))
+
+
+def previsto_e_real(meses: pd.DataFrame) -> alt.LayerChart:
+    """Taxa de atraso por mês. `meses`: colunas `mes`, `serie` e `taxa`."""
+    base = alt.Chart(meses).encode(
+        x=_eixo_dos_meses(),
+        y=alt.Y("taxa:Q", title=None, axis=alt.Axis(format=".0%", tickCount=5)),
+        color=alt.Color(
+            "serie:N",
+            scale=alt.Scale(domain=["Previsto", "Observado"], range=[AZUL, VERDE]),
+            legend=alt.Legend(orient="top", title=None, labelColor=TEXTO_2),
+        ),
+        tooltip=[
+            alt.Tooltip("mes:N", title="Mês"),
+            alt.Tooltip("serie:N", title="Taxa"),
+            alt.Tooltip("taxa:Q", format=".1%", title="Voos atrasados"),
+        ],
+    )
+    return _acabamento(
+        base.mark_line(strokeWidth=2)
+        + base.mark_point(size=70, filled=True, stroke="white", strokeWidth=2, opacity=1),
+        300,
+    )
+
+
+def vantagem(meses: pd.DataFrame) -> alt.LayerChart:
+    """Quanto o modelo erra a menos que o histórico. `meses`: colunas `mes` e `vantagem`.
+
+    Azul e para cima, o modelo ganhou; vermelho e para baixo, perdeu.
+    """
+    barras = (
+        alt.Chart(meses)
+        .mark_bar(width=_largura(len(meses)), cornerRadiusEnd=4)
+        .encode(
+            x=_eixo_dos_meses(),
+            y=alt.Y("vantagem:Q", title=None, axis=alt.Axis(format="+.0%", tickCount=5)),
+            color=alt.condition("datum.vantagem > 0", alt.value(AZUL), alt.value(VERMELHO)),
+            tooltip=[
+                alt.Tooltip("mes:N", title="Mês"),
+                alt.Tooltip("vantagem:Q", format="+.1%", title="Erro a menos"),
+            ],
+        )
+    )
+    zero = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color=EIXO).encode(y="y:Q")
+    return _acabamento(barras + zero, 300)

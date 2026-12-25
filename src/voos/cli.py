@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from voos import atributos, avaliacao, config, fontes, limpeza, modelo, retreino
+from voos import atributos, avaliacao, config, fontes, limpeza, modelo, monitoramento, retreino
 from voos.previsao import NOMES_EMPRESAS, Previsor, salvar_estado
 
 
@@ -103,16 +103,36 @@ def novidade(args: argparse.Namespace) -> None:
     print(fontes.ultimo_mes_publicado(_ler_json("treino.json")["ultimo_mes"]) or "")
 
 
+def _guardar_meses(novos: list[dict]) -> None:
+    caminho = config.MODELOS / "monitoramento.json"
+    antigos = _ler_json(caminho.name)["meses"] if caminho.exists() else []
+    _gravar_json(caminho, {"meses": monitoramento.atualizar(antigos, novos)})
+
+
+def reconstruir(args: argparse.Namespace) -> None:
+    ajuste = _ler_ajuste()
+    voos = pd.read_parquet(config.ATRIBUTOS)
+    _guardar_meses(monitoramento.reconstruir(voos, ajuste["parametros"], ajuste["arvores"]))
+
+
 def retreinar(args: argparse.Namespace) -> None:
     voos = pd.read_parquet(config.ATRIBUTOS)
     treino, ajuste = _ler_json("treino.json"), _ler_ajuste()
+    atual = modelo.Modelo.carregar(config.MODELOS)
     resultado = retreino.comparar(
         voos,
-        modelo.Modelo.carregar(config.MODELOS),
+        atual,
         treino.get("modelo_ate", treino["ultimo_mes"]),
         ajuste["parametros"],
         ajuste["arvores"],
     )
+    # Antes de qualquer troca: como o modelo publicado se saiu nos meses que chegaram agora.
+    chegaram = voos[voos["mes"] > pd.Timestamp(f"{treino['ultimo_mes']}-01")]
+    medidos = [
+        monitoramento.medir(mes, atual.prever(mes), "publicado")
+        for _, mes in chegaram.groupby("mes")
+    ]
+    _guardar_meses(medidos)
     if resultado.trocar:
         _treinar_e_salvar(voos)
     else:
@@ -121,8 +141,12 @@ def retreinar(args: argparse.Namespace) -> None:
     caminho = config.MODELOS / "retreinos.json"
     anteriores = _ler_json(caminho.name)["retreinos"] if caminho.exists() else []
     _gravar_json(caminho, {"retreinos": [*anteriores, resultado.registro()]})
-    texto = retreino.relatorio(resultado)
+    acompanhamento = "\n".join(monitoramento.texto(m) for m in medidos)
+    texto = f"{retreino.relatorio(resultado)}\n{acompanhamento}"
     args.relatorio.write_text(texto, encoding="utf-8", newline="\n")
+    # O aviso vale para o mês mais recente; vazio quer dizer que está tudo bem.
+    aviso = monitoramento.texto(medidos[-1]) if medidos[-1]["alertas"] else ""
+    args.aviso.write_text(aviso, encoding="utf-8", newline="\n")
     print(texto)
 
 
@@ -159,6 +183,7 @@ def main(argumentos: list[str] | None = None) -> None:
         ("preparar", preparar, "limpa os voos e calcula os atributos"),
         ("ajustar", ajustar, "escolhe os parâmetros nos meses de validação"),
         ("testar", testar, "mede o modelo mês a mês no período de teste"),
+        ("reconstruir", reconstruir, "refaz o acompanhamento dos meses passados"),
         ("novidade", novidade, "mostra o mês novo da ANAC, se houver"),
         ("painel", painel, "abre o painel no navegador"),
     ]:
@@ -168,6 +193,7 @@ def main(argumentos: list[str] | None = None) -> None:
     p.set_defaults(funcao=treinar)
     p = comandos.add_parser("retreinar", help="troca o modelo se o mês novo o melhorar")
     p.add_argument("--relatorio", type=Path, default=config.DADOS / "relatorio.md")
+    p.add_argument("--aviso", type=Path, default=config.DADOS / "aviso.md")
     p.set_defaults(funcao=retreinar)
     p = comandos.add_parser("prever", help="risco de um voo, com o modelo salvo")
     p.add_argument("empresa", help="sigla da empresa: AZU, GLO, TAM...")

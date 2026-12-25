@@ -1,4 +1,4 @@
-"""Abre o painel com o modelo publicado, como a hospedagem faz, e confere as duas abas.
+"""Abre o painel com o modelo publicado, como a hospedagem faz, e confere as três abas.
 
 Usa a previsão do tempo de verdade; se ela não responder, o painel tem de funcionar sem ela.
 """
@@ -19,7 +19,7 @@ def main() -> None:
     if app.exception:
         raise SystemExit(f"O painel quebrou: {app.exception[0].value}")
     graficos = len(app.get("vega_lite_chart"))
-    if graficos != 4 or [c.value for c in app.selectbox] != ["GLO", "SBFL", "SBGR"]:
+    if graficos != 6 or [c.value for c in app.selectbox] != ["GLO", "SBFL", "SBGR"]:
         raise SystemExit(f"Painel incompleto: {graficos} gráficos, {app.selectbox}")
     print(f"Painel ok. Risco: {app.metric[0].value}. Avisos: {[a.value for a in app.info]}")
 

@@ -68,7 +68,7 @@ jobs:
       - name: Comparar e decidir
         if: steps.novidade.outputs.mes != ''
         run: |
-          voos retreinar --relatorio relatorio.md
+          voos retreinar --relatorio relatorio.md --aviso aviso.md
           cat relatorio.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Conferir o painel com o resultado
@@ -84,6 +84,7 @@ jobs:
           path: |
             modelos/
             relatorio.md
+            aviso.md
 
   # Separado para que só este job, que não executa código dos dados, possa escrever no repositório.
   publicar:
@@ -94,6 +95,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      issues: write
       actions: write
     env:
       GH_TOKEN: ${{ github.token }}
@@ -119,3 +121,19 @@ jobs:
             { git push origin --delete "retreino-$MES"; exit 1; }
           # Um PR aberto pelo próprio Actions não dispara o CI sozinho.
           gh workflow run ci.yml --ref "retreino-$MES"
+
+      # Uma issue só, enquanto durar o problema: ela recebe os meses seguintes e fecha sozinha.
+      - name: Avisar se o modelo piorou
+        run: |
+          gh label create monitoramento --color D93F0B --description "O modelo saiu do esperado" --force
+          aberta=$(gh issue list --label monitoramento --state open --limit 1 --json number --jq '.[].number')
+          if [ -s retreino/aviso.md ]; then
+            if [ -n "$aberta" ]; then
+              gh issue comment "$aberta" --body-file retreino/aviso.md
+            else
+              gh issue create --label monitoramento --title "O modelo saiu do esperado em $MES" \
+                --body-file retreino/aviso.md
+            fi
+          elif [ -n "$aberta" ]; then
+            gh issue close "$aberta" --comment "Em $MES o modelo voltou ao esperado."
+          fi
