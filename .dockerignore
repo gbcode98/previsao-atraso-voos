@@ -1,0 +1,8 @@
+# Só entra na imagem o que o Dockerfile copia; os dados brutos têm 1 GB.
+*
+!pyproject.toml
+!README.md
+!src
+!modelos
+**/__pycache__
+**/*.egg-info
