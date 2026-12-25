@@ -108,14 +108,33 @@ flowchart LR
 | `src/voos/atributos.py` | Os 32 atributos, com a mesma conta no treino e no uso |
 | `src/voos/modelo.py` | LightGBM e as referências que ele precisa superar |
 | `src/voos/avaliacao.py` | Ajuste, teste mês a mês, experimentos e intervalos |
+| `src/voos/retreino.py` | Conferência do mês novo e comparação entre o modelo atual e o candidato |
 | `src/voos/previsao.py` | Risco de um voo futuro e o que pesou nele |
 | `src/voos/painel/` | O painel |
+
+## Retreino mensal
+
+Quando a ANAC publica um mês novo, o GitHub Actions refaz o caminho inteiro sem ninguém pedir:
+
+1. **Baixa tudo de novo**, porque a ANAC corrige meses antigos.
+2. **Confere os dados.** Dias faltando, volume fora do normal ou falta de previsão do tempo param o
+   processo antes do treino.
+3. **Compara o modelo atual com um candidato** nos últimos 10 dias do mês novo, que nenhum dos dois
+   viu. O modelo só é trocado se o candidato errar menos.
+4. **Abre um PR** com a comparação e a decisão. Uma pessoa revisa e faz o merge, e o painel se
+   atualiza.
+
+Mesmo quando o modelo é mantido, o histórico de atrasos que ele consulta é atualizado. As decisões
+ficam guardadas em `modelos/retreinos.json`.
+
+Para ensaiar sem esperar a ANAC, rode o workflow **Retreino mensal** com a opção *ensaio*: ele volta
+o modelo um mês, trata o último mês como novo e mostra o relatório, sem abrir PR.
 
 ## Etapas
 
 - [x] Modelo, teste mês a mês e painel local
 - [x] **1. [Painel no ar](https://previsao-atraso-voos-gbcode98.streamlit.app)**: hospedagem gratuita, com link compartilhável para cada voo
-- [ ] **2. Retreino mensal**: o mês novo da ANAC entra sozinho, e o modelo só é trocado se melhorar
+- [x] **2. Retreino mensal**: o mês novo da ANAC entra sozinho, e o modelo só é trocado se melhorar
 - [ ] **3. Monitoramento**: o que foi previsto contra o que aconteceu, com aviso quando piorar
 - [ ] **4. API e Docker**: o modelo como serviço
 - [ ] **5. Modelo melhor**: novas fontes e a previsão de quanto o voo vai atrasar

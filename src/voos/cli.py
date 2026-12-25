@@ -1,4 +1,4 @@
-"""Comandos do projeto: `voos baixar`, `preparar`, `ajustar`, `testar`, `treinar`, `prever`."""
+"""Comandos do projeto, do download ao painel. `voos <comando> --help` mostra as opções."""
 
 import argparse
 import json
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from voos import atributos, avaliacao, config, fontes, limpeza, modelo
+from voos import atributos, avaliacao, config, fontes, limpeza, modelo, retreino
 from voos.previsao import NOMES_EMPRESAS, Previsor, salvar_estado
 
 
@@ -26,8 +26,12 @@ def _gravar_json(caminho: Path, conteudo: dict) -> None:
     caminho.write_text(texto + "\n", encoding="utf-8", newline="\n")
 
 
+def _ler_json(nome: str) -> dict:
+    return json.loads((config.MODELOS / nome).read_text(encoding="utf-8"))
+
+
 def _ler_ajuste() -> dict:
-    return json.loads((config.MODELOS / "ajuste.json").read_text(encoding="utf-8"))["escolhido"]
+    return _ler_json("ajuste.json")["escolhido"]
 
 
 def _limpar() -> None:
@@ -75,14 +79,51 @@ def testar(args: argparse.Namespace) -> None:
     print(pd.DataFrame(resumo["geral"]).T.round(4).to_string())
 
 
-def treinar(args: argparse.Namespace) -> None:
+def _treinar_e_salvar(voos: pd.DataFrame, ate: str | None = None) -> None:
     ajuste = _ler_ajuste()
-    voos = pd.read_parquet(config.ATRIBUTOS)
     final = modelo.treinar(voos, ajuste["parametros"], ajuste["arvores"])
     final.salvar(config.MODELOS)
-    ultimo = salvar_estado(config.VOOS, config.MODELOS)
-    _gravar_json(config.MODELOS / "treino.json", {"ultimo_mes": ultimo, "voos": len(voos)})
+    ultimo = salvar_estado(config.VOOS, config.MODELOS, ate)
+    # `ultimo_mes` é o do histórico; `modelo_ate`, o do treino. Só diferem se um retreino
+    # mantiver o modelo antigo.
+    treino = {"ultimo_mes": ultimo, "modelo_ate": ultimo, "voos": len(voos)}
+    _gravar_json(config.MODELOS / "treino.json", treino)
     print(f"modelo salvo em {config.MODELOS}, com dados até {ultimo}")
+
+
+def treinar(args: argparse.Namespace) -> None:
+    voos = pd.read_parquet(config.ATRIBUTOS)
+    if args.ate:
+        voos = avaliacao.recorte(voos, None, args.ate)
+    _treinar_e_salvar(voos, args.ate)
+
+
+def novidade(args: argparse.Namespace) -> None:
+    """Escreve só o mês, ou nada, para o resultado ser lido por outro programa."""
+    print(fontes.ultimo_mes_publicado(_ler_json("treino.json")["ultimo_mes"]) or "")
+
+
+def retreinar(args: argparse.Namespace) -> None:
+    voos = pd.read_parquet(config.ATRIBUTOS)
+    treino, ajuste = _ler_json("treino.json"), _ler_ajuste()
+    resultado = retreino.comparar(
+        voos,
+        modelo.Modelo.carregar(config.MODELOS),
+        treino.get("modelo_ate", treino["ultimo_mes"]),
+        ajuste["parametros"],
+        ajuste["arvores"],
+    )
+    if resultado.trocar:
+        _treinar_e_salvar(voos)
+    else:
+        treino["ultimo_mes"] = salvar_estado(config.VOOS, config.MODELOS)
+        _gravar_json(config.MODELOS / "treino.json", treino)
+    caminho = config.MODELOS / "retreinos.json"
+    anteriores = _ler_json(caminho.name)["retreinos"] if caminho.exists() else []
+    _gravar_json(caminho, {"retreinos": [*anteriores, resultado.registro()]})
+    texto = retreino.relatorio(resultado)
+    args.relatorio.write_text(texto, encoding="utf-8", newline="\n")
+    print(texto)
 
 
 def prever(args: argparse.Namespace) -> None:
@@ -118,10 +159,16 @@ def main(argumentos: list[str] | None = None) -> None:
         ("preparar", preparar, "limpa os voos e calcula os atributos"),
         ("ajustar", ajustar, "escolhe os parâmetros nos meses de validação"),
         ("testar", testar, "mede o modelo mês a mês no período de teste"),
-        ("treinar", treinar, "treina o modelo final com todos os dados"),
+        ("novidade", novidade, "mostra o mês novo da ANAC, se houver"),
         ("painel", painel, "abre o painel no navegador"),
     ]:
         comandos.add_parser(nome, help=ajuda).set_defaults(funcao=funcao)
+    p = comandos.add_parser("treinar", help="treina o modelo final com todos os dados")
+    p.add_argument("--ate", help="ignora os dados depois deste mês, AAAA-MM")
+    p.set_defaults(funcao=treinar)
+    p = comandos.add_parser("retreinar", help="troca o modelo se o mês novo o melhorar")
+    p.add_argument("--relatorio", type=Path, default=config.DADOS / "relatorio.md")
+    p.set_defaults(funcao=retreinar)
     p = comandos.add_parser("prever", help="risco de um voo, com o modelo salvo")
     p.add_argument("empresa", help="sigla da empresa: AZU, GLO, TAM...")
     p.add_argument("origem", help="sigla do aeroporto: SBFL, SBSP...")

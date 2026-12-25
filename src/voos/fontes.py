@@ -74,6 +74,18 @@ def baixar_vra(lista_meses: Iterable[str]) -> list[str]:
         return [mes for mes in fila.map(um, lista_meses) if mes]
 
 
+def ultimo_mes_publicado(depois_de: str) -> str | None:
+    """O mês mais recente que a ANAC já publicou depois de `depois_de`; None se não há novo."""
+    ultimo, mes = None, pd.Period(depois_de, "M") + 1
+    with httpx.Client(timeout=60, follow_redirects=True) as cliente:
+        while True:
+            with cliente.stream("GET", URL_VRA.format(ano=mes.year, mes=mes.month)) as resposta:
+                if resposta.status_code == 404:
+                    return ultimo
+                resposta.raise_for_status()
+            ultimo, mes = str(mes), mes + 1
+
+
 def baixar_aerodromos() -> None:
     if config.AERODROMOS_CSV.exists():
         return

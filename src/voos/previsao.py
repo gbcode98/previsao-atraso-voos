@@ -57,10 +57,11 @@ GRUPOS = {
 }
 
 
-def salvar_estado(voos: Path, pasta: Path) -> str:
-    """Agrega o histórico mais recente e devolve o último mês de dados."""
+def salvar_estado(voos: Path, pasta: Path, ate: str | None = None) -> str:
+    """Agrega o histórico até o mês `ate` (ou o último) e devolve o último mês de dados."""
     con = limpeza.conectar()
-    con.execute(f"create or replace temp table voos as from '{voos.as_posix()}'")
+    filtro = f" where mes <= date '{ate}-01'" if ate else ""
+    con.execute(f"create or replace temp table voos as from '{voos.as_posix()}'{filtro}")
     limpeza.carregar_aerodromos(con, config.AERODROMOS_CSV)
     ultimo = con.execute("select max(mes) from voos").fetchall()[0][0]
     referencia = str(pd.Period(str(ultimo)[:7], "M") + config.MESES_ATE_PUBLICAR)
