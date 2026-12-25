@@ -1,0 +1,85 @@
+from datetime import date
+
+import httpx
+import pandas as pd
+import pytest
+
+from voos import config, fontes
+
+
+@pytest.fixture
+def rede(monkeypatch, tmp_path):
+    """Troca a rede por uma função que recebe o pedido e devolve a resposta."""
+    monkeypatch.setattr(fontes.time, "sleep", lambda _: None)
+    monkeypatch.setattr(config, "BRUTO_VRA", tmp_path)
+    original = httpx.Client
+
+    def usar(responder):
+        monkeypatch.setattr(
+            fontes.httpx,
+            "Client",
+            lambda **k: original(transport=httpx.MockTransport(responder), **k),
+        )
+
+    return usar
+
+
+def test_meses_atravessam_o_ano():
+    assert fontes.meses("2024-11", "2025-02") == ["2024-11", "2024-12", "2025-01", "2025-02"]
+
+
+def test_mes_nao_publicado_e_avisado_e_o_baixado_nao_se_repete(rede, tmp_path):
+    pedidos = []
+
+    def responder(pedido):
+        pedidos.append(pedido.url.path)
+        return httpx.Response(404 if "2026_12" in pedido.url.path else 200, content=b"dados")
+
+    rede(responder)
+    assert fontes.baixar_vra(["2026-11", "2026-12"]) == ["2026-12"]
+    assert [a.name for a in tmp_path.iterdir()] == ["VRA_2026_11.csv"]
+    fontes.baixar_vra(["2026-11"])
+    assert len(pedidos) == 2
+
+
+def test_falha_passageira_e_repetida(rede, tmp_path):
+    respostas = iter([500, 503, 200])
+    rede(lambda _: httpx.Response(next(respostas), content=b"dados"))
+    assert fontes.baixar_vra(["2026-10"]) == []
+    assert (tmp_path / "VRA_2026_10.csv").read_bytes() == b"dados"
+
+
+def test_falha_permanente_nao_deixa_arquivo_pela_metade(rede, tmp_path):
+    rede(lambda _: httpx.Response(500))
+    with pytest.raises(httpx.HTTPStatusError):
+        fontes.baixar_vra(["2026-10"])
+    assert not list(tmp_path.glob("*.csv"))
+
+
+def test_limite_do_open_meteo_espera_e_tenta_de_novo(rede):
+    horas = {"time": ["2026-12-25T00:00"], **{v: [1.0] for v in config.VARIAVEIS_CLIMA}}
+    respostas = iter([httpx.Response(429), httpx.Response(200, json={"hourly": horas})])
+    rede(lambda _: next(respostas))
+    assert len(fontes.previsao_do_tempo(-27.6, -48.5, date(2026, 12, 25))) == 1
+
+
+def test_clima_estendido_nao_repete_horas(rede, tmp_path, monkeypatch):
+    """No mês seguinte, o último período é baixado de novo, maior, e substitui o anterior."""
+    monkeypatch.setattr(config, "BRUTO_CLIMA", tmp_path)
+    um = pd.DataFrame({"aeroporto": ["SBFL"], "lat": [-27.6], "lon": [-48.5]})
+    monkeypatch.setattr(fontes, "maiores_aeroportos", lambda _: um)
+
+    def responder(pedido):
+        horas = pd.date_range(
+            pedido.url.params["start_date"], f"{pedido.url.params['end_date']} 23:00", freq="h"
+        )
+        valores = {f"{v}_previous_day1": [1.0] * len(horas) for v in config.VARIAVEIS_CLIMA}
+        tempo = horas.strftime("%Y-%m-%dT%H:%M").tolist()
+        return httpx.Response(200, json={"hourly": {"time": tempo, **valores}})
+
+    rede(responder)
+    fontes.baixar_clima(date(2024, 5, 31))
+    fontes.baixar_clima(date(2024, 6, 30))
+    clima = pd.read_parquet(tmp_path)
+    assert not clima["hora_utc"].duplicated().any()
+    assert len(clima) == (date(2024, 6, 30) - fontes.INICIO_CLIMA).days * 24 + 24

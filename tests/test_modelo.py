@@ -1,0 +1,152 @@
+"""Do treino ao painel, com dados sintéticos: os mesmos comandos que uma pessoa usaria."""
+
+from datetime import datetime
+
+import numpy as np
+import pandas as pd
+import pytest
+import streamlit as st
+from conftest import clima_sintetico
+from streamlit.testing.v1 import AppTest
+
+from voos import atributos, avaliacao, cli, config, fontes, modelo
+from voos.previsao import GRUPOS, Previsor
+
+
+@pytest.fixture(scope="module")
+def treinado(dados_prontos):
+    """Roda ajustar, testar e treinar nos dados sintéticos."""
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(avaliacao, "FIM_TREINO_AJUSTE", "2024-06")
+        m.setattr(avaliacao, "VALIDACAO", ("2024-07", "2024-08"))
+        m.setattr(avaliacao, "TESTE", ("2024-09", "2024-10"))
+        m.setattr(avaliacao, "OPCOES", {"pequeno": {"num_leaves": 7}})
+        for comando in ("ajustar", "testar", "treinar"):
+            cli.main([comando])
+    return Previsor()
+
+
+def test_metricas_nos_extremos():
+    real = np.array([0] * 90 + [1] * 10)
+    perfeito = avaliacao.metricas(real, np.where(real == 1, 0.99, 0.01))
+    assert perfeito["roc_auc"] == 1
+    assert perfeito["acerto_top10"] == 1
+    assert avaliacao.metricas(real, np.full(100, 0.1))["brier_skill"] == pytest.approx(0)
+
+
+def test_intervalo_separa_o_bom_do_sorteio():
+    sorteio = np.random.default_rng(0)
+    real = sorteio.integers(0, 2, 4000)
+    voos = pd.DataFrame(
+        {
+            "partida_prevista": pd.date_range("2024-01-01", periods=4000, freq="h"),
+            "atrasou": real,
+            "bom": real + sorteio.normal(0, 1, 4000),
+            "igual": real + sorteio.normal(0, 1, 4000),
+            "sorteio": sorteio.random(4000),
+        }
+    )
+    faixas = avaliacao.intervalos_da_diferenca(voos, "bom", ["igual", "sorteio"], 50)
+    assert faixas["sorteio"][0] > 0.1
+    assert faixas["igual"][0] < 0.02
+
+
+def test_teste_so_treina_com_o_que_estava_publicado(dados_prontos, monkeypatch):
+    vistos = {}
+    original = modelo.treinar
+
+    def espiao(voos, parametros, arvores, colunas=None, validacao=None):
+        vistos[len(voos)] = voos["mes"].max()
+        return original(voos, parametros, 5, colunas)
+
+    monkeypatch.setattr(avaliacao, "treinar", espiao)
+    monkeypatch.setattr(avaliacao, "TESTE", ("2024-09", "2024-10"))
+    avaliacao.testar(dados_prontos, {"num_leaves": 7}, 5)
+    assert sorted(vistos.values()) == [pd.Timestamp("2024-07-01"), pd.Timestamp("2024-08-01")]
+
+
+def test_modelo_encontra_o_padrao_plantado(treinado):
+    """Nos dados sintéticos, noite e Azul atrasam mais."""
+    dia = datetime(2024, 11, 20)
+    cedo, noite = treinado.prever(
+        "GLO", "SBGR", "SBFL", [dia.replace(hour=7, minute=15), dia.replace(hour=21, minute=15)]
+    )["risco"]
+    assert noite > 2 * cedo
+
+
+def test_treino_e_uso_calculam_os_mesmos_atributos(dados_prontos, treinado, monkeypatch):
+    """Um voo de outubro visto pelos dois caminhos tem de dar os mesmos números."""
+    outubro = dados_prontos[dados_prontos["mes"] == pd.Timestamp("2024-10-01")]
+    voo = outubro.query("origem == 'SBEG' and destino == 'SBSP' and hora_local == 17.25").iloc[[3]]
+    # O estado salvo é o de dezembro; aqui ele é refeito para o mês do voo.
+    con = atributos.duckdb.connect()
+    con.execute(f"create temp table voos as from '{config.VOOS.as_posix()}'")
+    atributos.calcular_historico(con, ["2024-10"])
+    pasta = config.RAIZ / "estado-outubro"
+    pasta.mkdir(exist_ok=True)
+    for nome in ("historico", "movimento"):
+        con.execute(f"copy {nome} to '{(pasta / f'{nome}.parquet').as_posix()}' (format parquet)")
+    monkeypatch.setattr(treinado, "pasta", pasta)
+    monkeypatch.setattr(treinado, "mes_ref", pd.Timestamp("2024-10-01"))
+    local = voo["partida_prevista"].iloc[0] - pd.Timedelta(hours=1)
+    usado = treinado.atributos(
+        voo["empresa"].iloc[0],
+        "SBEG",
+        "SBSP",
+        [local.to_pydatetime()],
+        clima=clima_sintetico("2024-09-28", "2024-11-01"),
+    )
+    pd.testing.assert_frame_equal(
+        usado[atributos.ATRIBUTOS].reset_index(drop=True),
+        voo[atributos.ATRIBUTOS].reset_index(drop=True),
+        check_dtype=False,
+    )
+
+
+def test_motivos_explicam_a_previsao_inteira(treinado):
+    assert sorted(c for g in GRUPOS.values() for c in g) == sorted(atributos.ATRIBUTOS)
+    voos = treinado.prever("AZU", "SBGR", "SBFL", [datetime(2024, 11, 20, 18, 15)])
+    chance = voos["risco"] / (1 - voos["risco"])
+    base = np.exp(treinado.modelo.contribuicoes(voos)["base"])
+    assert (base * treinado.motivos(voos).prod(axis=1)).iloc[0] == pytest.approx(chance.iloc[0])
+
+
+def test_categoria_desconhecida_nao_quebra(dados_prontos, treinado):
+    voo = dados_prontos.head(1).assign(empresa="XXX", origem="ZZZZ")
+    assert 0 < treinado.modelo.prever(voo)[0] < 1
+
+
+def test_rota_inexistente_tem_mensagem_clara(treinado):
+    with pytest.raises(ValueError, match="não tem voos regulares"):
+        treinado.prever("TAM", "SBGR", "SBFL", [datetime(2024, 11, 20, 7)])
+
+
+def test_comando_prever(treinado, capsys):
+    cli.main(["prever", "GLO", "SBGR", "SBFL", "2024-11-20T07:15", "--sem-clima"])
+    saida = capsys.readouterr().out
+    assert "Gol, SBGR para SBFL, 20/11/2024 07:15" in saida
+    saida.encode("cp1252")  # O terminal do Windows não aceita qualquer caractere.
+    assert "Sem previsão do tempo" in saida
+
+
+@pytest.mark.parametrize("com_rede", [True, False], ids=["com tempo", "serviço fora do ar"])
+def test_painel(treinado, monkeypatch, com_rede):
+    def previsao(lat, lon, dia):
+        if not com_rede:
+            raise RuntimeError("fora do ar")
+        inicio = pd.Timestamp(dia) - pd.Timedelta(days=1)
+        clima = clima_sintetico(str(inicio), str(inicio + pd.Timedelta(days=3)))
+        return clima.query("aeroporto == 'SBGR'").drop(columns="aeroporto")
+
+    monkeypatch.setattr(fontes, "previsao_do_tempo", previsao)
+    st.cache_data.clear()
+    app = AppTest.from_file(
+        str(config.Path(cli.__file__).parent / "painel" / "app.py"), default_timeout=60
+    ).run()
+    assert not app.exception
+    assert app.metric[0].value.endswith("%")
+    assert len(app.get("vega_lite_chart")) == 4
+    assert bool(app.info) != com_rede
+    # Trocar a empresa refaz as rotas e a previsão sem erro.
+    app.selectbox[0].select("AZU").run()
+    assert not app.exception
