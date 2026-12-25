@@ -172,6 +172,13 @@ def painel(args: argparse.Namespace) -> None:
     sys.exit(subprocess.call(comando))
 
 
+def api(args: argparse.Namespace) -> None:
+    # Só este comando precisa do servidor, que vem no extra `api`.
+    import uvicorn
+
+    uvicorn.run("voos.api:app", host=args.host, port=args.porta)
+
+
 def main(argumentos: list[str] | None = None) -> None:
     analisador = argparse.ArgumentParser(prog="voos", description=__doc__)
     comandos = analisador.add_subparsers(dest="comando", required=True)
@@ -195,6 +202,10 @@ def main(argumentos: list[str] | None = None) -> None:
     p.add_argument("--relatorio", type=Path, default=config.DADOS / "relatorio.md")
     p.add_argument("--aviso", type=Path, default=config.DADOS / "aviso.md")
     p.set_defaults(funcao=retreinar)
+    p = comandos.add_parser("api", help="abre a API; documentação em /docs")
+    p.add_argument("--host", default="127.0.0.1", help="0.0.0.0 aceita outras máquinas")
+    p.add_argument("--porta", type=int, default=8000)
+    p.set_defaults(funcao=api)
     p = comandos.add_parser("prever", help="risco de um voo, com o modelo salvo")
     p.add_argument("empresa", help="sigla da empresa: AZU, GLO, TAM...")
     p.add_argument("origem", help="sigla do aeroporto: SBFL, SBSP...")
