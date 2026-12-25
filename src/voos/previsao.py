@@ -1,0 +1,171 @@
+"""Previsão para um voo que ainda não aconteceu, com o que está salvo em `modelos/`.
+
+Usa a mesma função de atributos do treino. Não precisa dos dados brutos: só do modelo, do
+histórico agregado e, se houver internet e o voo for nos próximos dias, da previsão do tempo.
+"""
+
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from voos import atributos, config, fontes, limpeza
+from voos.modelo import Modelo
+
+# O Open-Meteo prevê 16 dias; o último fica de fora porque o voo pode chegar no dia seguinte.
+DIAS_COM_PREVISAO = 14
+
+NOMES_EMPRESAS = {
+    "AZU": "Azul",
+    "TAM": "LATAM",
+    "GLO": "Gol",
+    "ACN": "Azul Conecta",
+    "PTB": "Voepass",
+    "PAM": "MAP",
+}
+
+GRUPOS = {
+    "Empresa": ["empresa", "taxa_empresa", "taxa_empresa_origem"],
+    "Horário": ["hora_local", "taxa_empresa_faixa", "taxa_origem_faixa"],
+    "Dia da semana e feriados": ["dia_semana", "dias_do_feriado"],
+    "Rota": [
+        "distancia_km",
+        "duracao_min",
+        "taxa_rota_empresa",
+        "taxa_rota_empresa_faixa",
+        "voos_rota_empresa_faixa",
+    ],
+    "Aeroportos": [
+        "origem",
+        "destino",
+        "taxa_origem",
+        "taxa_destino",
+        "movimento_origem",
+        "movimento_destino",
+    ],
+    "Tempo na origem": [c for c in atributos.CLIMA if c.endswith("_origem")],
+    "Tempo no destino": [c for c in atributos.CLIMA if c.endswith("_destino")],
+    "Tempo em São Paulo": [c for c in atributos.CLIMA if c.endswith("_sp")],
+}
+
+
+def salvar_estado(voos: Path, pasta: Path) -> str:
+    """Agrega o histórico mais recente e devolve o último mês de dados."""
+    con = limpeza.conectar()
+    con.execute(f"create or replace temp table voos as from '{voos.as_posix()}'")
+    limpeza.carregar_aerodromos(con, config.AERODROMOS_CSV)
+    ultimo = con.execute("select max(mes) from voos").fetchall()[0][0]
+    referencia = str(pd.Period(str(ultimo)[:7], "M") + config.MESES_ATE_PUBLICAR)
+    atributos.calcular_historico(con, [referencia])
+    con.register("com_clima", fontes.maiores_aeroportos(config.AEROPORTOS_COM_CLIMA))
+    pasta.mkdir(parents=True, exist_ok=True)
+    consultas = {
+        "historico": "select * from historico order by nivel, chave",
+        "movimento": "select * from movimento order by all",
+        # Rotas com pelo menos um voo por semana no último trimestre.
+        "rotas": f"""
+            select empresa, origem, destino, count(*)::integer as voos,
+                median(duracao_min)::integer as duracao_min,
+                list_sort(list(distinct hour(partida_prevista + to_hours(origem_fuso))))::integer[]
+                    as horas
+            from voos where mes > date '{ultimo}' - to_months(3)
+            group by all having count(*) >= 12 order by all""",
+        "aerodromos": """
+            select a.*, a.aeroporto in (select aeroporto from com_clima) as com_clima
+            from aerodromos a
+            where aeroporto in (select origem from voos union select destino from voos)
+            order by aeroporto""",
+    }
+    for nome, sql in consultas.items():
+        con.execute(f"copy ({sql}) to '{(pasta / f'{nome}.parquet').as_posix()}' (format parquet)")
+    return str(ultimo)[:7]
+
+
+class Previsor:
+    """Carrega `modelos/` uma vez e prevê quantos voos forem pedidos."""
+
+    def __init__(self, pasta: Path | None = None):
+        pasta = pasta or config.MODELOS
+        self.modelo = Modelo.carregar(pasta)
+        self.rotas = pd.read_parquet(pasta / "rotas.parquet")
+        self.aerodromos = pd.read_parquet(pasta / "aerodromos.parquet").set_index("aeroporto")
+        self.pasta = pasta
+        historico = pd.read_parquet(pasta / "historico.parquet")
+        self.mes_ref = historico["mes_ref"].iloc[0]
+        self.taxa_geral = float(historico["taxa_geral"].iloc[0])
+
+    def buscar_clima(self, origem: str, destino: str, dia: date) -> pd.DataFrame | None:
+        """Previsão atual da origem, do destino e de São Paulo; None se o dia estiver longe."""
+        if not 0 <= (dia - date.today()).days <= DIAS_COM_PREVISAO:
+            return None
+        partes = []
+        for sigla in sorted({origem, destino, *config.AEROPORTOS_SP}):
+            local = self.aerodromos.loc[sigla]
+            # No treino, os aeroportos menores não têm clima; aqui precisa ser igual.
+            if local["com_clima"]:
+                tabela = fontes.previsao_do_tempo(local["lat"], local["lon"], dia)
+                partes.append(tabela.assign(aeroporto=sigla))
+        return pd.concat(partes, ignore_index=True)
+
+    def atributos(
+        self,
+        empresa: str,
+        origem: str,
+        destino: str,
+        partidas_locais: list[datetime],
+        clima: pd.DataFrame | None = None,
+    ) -> pd.DataFrame:
+        """Uma linha por horário de partida (hora local da origem, como na passagem)."""
+        rota = self.rotas.query("empresa == @empresa and origem == @origem and destino == @destino")
+        if rota.empty:
+            raise ValueError(f"{empresa} não tem voos regulares recentes de {origem} a {destino}.")
+        duracao = int(rota["duracao_min"].iloc[0])
+        o, d = self.aerodromos.loc[origem], self.aerodromos.loc[destino]
+        brasilia = [p - timedelta(hours=int(o["fuso"])) for p in partidas_locais]
+        alvo = pd.DataFrame(
+            {
+                "ordem": range(len(brasilia)),
+                "empresa": empresa,
+                "origem": origem,
+                "destino": destino,
+                "mes": pd.Timestamp(self.mes_ref),
+                "partida_prevista": pd.to_datetime(brasilia),
+                "chegada_prevista": pd.to_datetime(brasilia) + timedelta(minutes=duracao),
+                "duracao_min": duracao,
+                "origem_fuso": int(o["fuso"]),
+                "origem_lat": o["lat"],
+                "origem_lon": o["lon"],
+                "destino_lat": d["lat"],
+                "destino_lon": d["lon"],
+            }
+        )
+        con = limpeza.conectar()
+        con.register("alvo", alvo)
+        for nome in ("historico", "movimento"):
+            con.execute(
+                f"create temp table {nome} as from '{(self.pasta / f'{nome}.parquet').as_posix()}'"
+            )
+        if clima is None:
+            clima = pd.DataFrame(
+                {
+                    "aeroporto": pd.Series(dtype="str"),
+                    "hora_utc": pd.Series(dtype="datetime64[us]"),
+                    **{v: pd.Series(dtype="float") for v in config.VARIAVEIS_CLIMA},
+                }
+            )
+        atributos.carregar_clima(con, clima)
+        pronto = con.execute(f"select * from ({atributos.montar(con, 'alvo')}) order by ordem").df()
+        con.close()
+        return pronto
+
+    def prever(self, *args, **kwargs) -> pd.DataFrame:
+        """Os atributos de cada horário, mais a coluna `risco`."""
+        voos = self.atributos(*args, **kwargs)
+        return voos.assign(risco=self.modelo.prever(voos))
+
+    def motivos(self, voos: pd.DataFrame) -> pd.DataFrame:
+        """Quanto cada grupo multiplica a chance de atraso (1 = não muda nada)."""
+        contribuicoes = self.modelo.contribuicoes(voos)
+        somas = pd.DataFrame({g: contribuicoes[c].sum(axis=1) for g, c in GRUPOS.items()})
+        return np.exp(somas)

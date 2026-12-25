@@ -1,0 +1,16 @@
+[theme]
+base = "light"
+primaryColor = "#257de0"
+textColor = "#191919"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f9f9f9"
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "viewer"
+
+[server]
+# Só nesta máquina; para abrir na rede, use `--server.address 0.0.0.0`.
+address = "localhost"
