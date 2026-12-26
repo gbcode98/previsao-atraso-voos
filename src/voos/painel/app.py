@@ -10,7 +10,7 @@ import streamlit as st
 
 from voos import config, fontes, monitoramento
 from voos.painel import graficos
-from voos.previsao import DIAS_COM_PREVISAO, NOMES_EMPRESAS, Previsor, hoje
+from voos.previsao import DIAS_A_FRENTE, DIAS_COM_PREVISAO, NOMES_EMPRESAS, Previsor, hoje
 
 NOMES_TESTE = {
     "media": "Mesma taxa para todos",
@@ -65,7 +65,7 @@ def ler_link() -> None:
     # Um link antigo ou editado à mão não pode quebrar a página: o que não serve é ignorado.
     with contextlib.suppress(ValueError):
         dia = date.fromisoformat(link.get("data", ""))
-        if dia >= hoje():
+        if hoje() <= dia <= hoje() + timedelta(days=DIAS_A_FRENTE):
             estado["dia"] = dia
     with contextlib.suppress(ValueError):
         estado["hora_do_link"] = time.fromisoformat(link.get("hora", "")).replace(
@@ -105,7 +105,10 @@ def meu_voo() -> None:
     estado.setdefault("dia", hoje() + timedelta(days=1))
     # A página pode ficar aberta de um dia para o outro.
     estado["dia"] = max(estado["dia"], hoje())
-    dia = c4.date_input("Data", key="dia", min_value=hoje(), format="DD/MM/YYYY")
+    ultimo_dia = hoje() + timedelta(days=DIAS_A_FRENTE)
+    dia = c4.date_input(
+        "Data", key="dia", min_value=hoje(), max_value=ultimo_dia, format="DD/MM/YYYY"
+    )
     if estado.get("rota_da_hora") != (empresa, origem, destino):
         estado["rota_da_hora"] = (empresa, origem, destino)
         estado["hora"] = estado.pop("hora_do_link", time(horas[len(horas) // 2]))

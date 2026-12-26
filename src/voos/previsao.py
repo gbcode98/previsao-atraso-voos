@@ -17,6 +17,8 @@ from voos.tamanho import Tamanho
 
 # O Open-Meteo prevê 16 dias; o último fica de fora porque o voo pode chegar no dia seguinte.
 DIAS_COM_PREVISAO = 14
+# Até onde faz sentido prever: a malha das empresas muda, e o histórico envelhece.
+DIAS_A_FRENTE = 180
 
 
 def hoje() -> date:

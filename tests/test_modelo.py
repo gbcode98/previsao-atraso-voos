@@ -164,6 +164,34 @@ def test_comando_prever(treinado, capsys):
     assert "Sem previsão do tempo" in saida
 
 
+def test_comando_prever_responde_sem_o_open_meteo(treinado, capsys, monkeypatch):
+    def falhar(*_):
+        raise RuntimeError("fora do ar")
+
+    monkeypatch.setattr(fontes, "previsao_do_tempo", falhar)
+    # As siglas também valem em minúsculas.
+    cli.main(["prever", "glo", "sbgr", "sbfl", f"{hoje()}T23:15"])
+    saida = capsys.readouterr().out
+    assert "Chance de sair" in saida
+    assert "o Open-Meteo não respondeu" in saida
+
+
+@pytest.mark.parametrize(
+    ("voo", "mensagem"),
+    [
+        (["TAM", "SBGR", "SBFL", "2024-11-20T07:15"], "não tem voos regulares"),
+        (["GLO", "XXXX", "SBFL", "2024-11-20T07:15"], "não tem voos regulares"),
+        (["GLO", "SBGR", "SBFL", "amanhã"], "AAAA-MM-DDTHH:MM"),
+        (["GLO", "SBGR", "SBFL", "2024-11-20T07:15-03:00"], "sem fuso"),
+    ],
+    ids=["rota", "aeroporto", "data", "com fuso"],
+)
+def test_comando_prever_explica_o_pedido_errado(treinado, capsys, voo, mensagem):
+    with pytest.raises(SystemExit) as saida:
+        cli.main(["prever", *voo])
+    assert mensagem in f"{saida.value.code} {capsys.readouterr().err}"
+
+
 @pytest.fixture
 def abrir_painel(treinado, monkeypatch):
     """Abre o painel, com ou sem previsão do tempo, no voo do endereço dado."""
@@ -215,8 +243,9 @@ def test_link_abre_o_voo_compartilhado(abrir_painel):
     assert f"{app.time_input[0].value:%H:%M}" != "17:40"
 
 
-def test_link_estragado_abre_o_painel_mesmo_assim(abrir_painel):
-    app = abrir_painel(empresa="XXX", origem="<b>", destino="SBGR", data="2020-01-01", hora="99h")
+@pytest.mark.parametrize("data", ["2020-01-01", "9999-12-31", "31/12"])
+def test_link_estragado_abre_o_painel_mesmo_assim(abrir_painel, data):
+    app = abrir_painel(empresa="XXX", origem="<b>", destino="SBGR", data=data, hora="99h")
     assert app.selectbox[0].value in ("AZU", "GLO")
     assert app.date_input[0].value == hoje() + pd.Timedelta(days=1)
 

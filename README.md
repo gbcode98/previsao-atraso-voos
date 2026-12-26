@@ -295,6 +295,7 @@ os 19. A prova deles são os próximos meses.
 - Os 40 maiores aeroportos têm previsão do tempo; nos demais, o modelo usa só o resto.
 - O modelo foi treinado com a previsão de um dia antes. Para datas mais distantes a previsão do
   tempo erra mais, e o risco também. Depois de 14 dias, ele não usa o tempo.
+- O painel e a API vão até 180 dias à frente: depois disso, as rotas e o histórico já mudaram demais.
 - O tamanho do atraso é uma chance entre os voos que atrasam, não uma previsão de minutos.
 - Em meses fora do padrão o nível geral escapa, como mostra o [monitoramento](#monitoramento).
 - "O que pesou" mostra a conta do modelo, não a causa do atraso.
