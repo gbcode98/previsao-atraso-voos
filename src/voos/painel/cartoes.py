@@ -5,6 +5,8 @@ from datetime import date, time
 from html import escape
 from urllib.parse import quote
 
+import pandas as pd
+
 from voos.painel.cores import CLARO, Cores
 
 SEMANA = ("seg.", "ter.", "qua.", "qui.", "sex.", "sáb.", "dom.")
@@ -13,6 +15,10 @@ SINAIS = {"baixo": "✓", "médio": "!", "alto": "▲"}
 AVIAO = (
     "M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"
 )
+
+
+# Quantas colunas do calendário cabem na tela de um celular.
+HORAS_NO_CELULAR = 5
 
 
 def porcento(valor: float, casas: int = 0) -> str:
@@ -131,6 +137,51 @@ def se_atrasar(linhas: Iterable[tuple[str, float, float]]) -> str:
         for nome, chance, media in linhas
     )
     return f'<div class="medidas">{barras}</div>'
+
+
+def calendario(opcoes: pd.DataFrame, escolhido: tuple[date, time], media: float) -> str:
+    """Um dia por linha e uma hora por coluna; quanto mais azul, maior o risco.
+
+    `opcoes`: colunas `dia`, `hora`, `risco` e `com_tempo`. A cor cheia é o triplo da média, para
+    duas rotas diferentes poderem ser comparadas.
+    """
+    horas = sorted(opcoes["hora"].unique())
+    melhor = opcoes["risco"].idxmin()
+    titulos = "".join(f'<th scope="col">{h:%H:%M}</th>' for h in horas)
+    linhas, tinha_tempo = [], False
+    for dia, do_dia in opcoes.groupby("dia"):
+        com_tempo = bool(do_dia["com_tempo"].iloc[0])
+        if tinha_tempo and not com_tempo:
+            linhas.append(
+                f'<tr class="divisa"><td colspan="{len(horas) + 1}">'
+                "<span>Daqui em diante, sem a previsão do tempo</span></td></tr>"
+            )
+        tinha_tempo = com_tempo
+        celulas = []
+        for opcao in do_dia.sort_values("hora").itertuples():
+            classes = [
+                nome
+                for nome, vale in (
+                    ("escolhido", (dia, opcao.hora) == escolhido),
+                    ("melhor", opcao.Index == melhor),
+                )
+                if vale
+            ]
+            classe = f' class="{" ".join(classes)}"' if classes else ""
+            cor = 0.8 * min(opcao.risco / (3 * media), 1)
+            celulas.append(f'<td{classe} style="--p:{cor:.2f}">{porcento(opcao.risco)}</td>')
+        nome = f"{SEMANA[dia.weekday()]} {dia:%d/%m}"
+        linhas.append(f'<tr><th scope="row">{nome}</th>{"".join(celulas)}</tr>')
+    marcas = '<span><i class="melhor"></i>menor risco</span>'
+    if ((opcoes["dia"] == escolhido[0]) & (opcoes["hora"] == escolhido[1])).any():
+        marcas = f'<span><i class="escolhido"></i>o voo escolhido</span>{marcas}'
+    if len(horas) > HORAS_NO_CELULAR:
+        marcas += '<span class="deslize">↔ deslize para ver todas as horas</span>'
+    return (
+        '<div class="calendario"><table><thead><tr><th scope="col">Dia</th>'
+        f"{titulos}</tr></thead><tbody>{''.join(linhas)}</tbody></table></div>"
+        f'<p class="marcas">{marcas}</p>'
+    )
 
 
 def motivos(linhas: Iterable[tuple[str, float, float]]) -> str:

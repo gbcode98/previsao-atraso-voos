@@ -1,17 +1,28 @@
 """Do treino ao painel, com dados sintéticos: os mesmos comandos que uma pessoa usaria."""
 
+import json
 import re
-from datetime import datetime
+from datetime import datetime, time, timedelta
 
 import numpy as np
 import pandas as pd
 import pytest
 import streamlit as st
-from conftest import clima_sintetico, previsao_sintetica
+from conftest import clima_sintetico, previsao_sintetica, rodadas_sinteticas
 from streamlit.testing.v1 import AppTest
 
-from voos import atributos, avaliacao, cli, config, fontes, modelo, monitoramento, previsao
-from voos.previsao import GRUPOS, SEM_TEMPO, Previsor, hoje
+from voos import (
+    antecedencia,
+    atributos,
+    avaliacao,
+    cli,
+    config,
+    fontes,
+    modelo,
+    monitoramento,
+    previsao,
+)
+from voos.previsao import DIAS_COM_PREVISAO, GRUPOS, SEM_TEMPO, Previsor, hoje
 
 
 @pytest.fixture(scope="module")
@@ -23,7 +34,10 @@ def treinado(dados_prontos):
         m.setattr(avaliacao, "TESTE", ("2024-09", "2024-10"))
         m.setattr(avaliacao, "OPCOES", {"pequeno": {"num_leaves": 7}})
         m.setattr(monitoramento, "PRIMEIRO_MES", "2024-08")
-        for comando in ("ajustar", "testar", "treinar", "reconstruir"):
+        # Nos dados sintéticos cada empresa só tem duas horas por rota.
+        m.setattr(antecedencia, "ESCOLHAS", {"dia": (["hora"], 7), "hora": (["dia"], 2)})
+        m.setattr(fontes, "baixar_rodadas", rodadas_sinteticas)
+        for comando in ("ajustar", "testar", "treinar", "reconstruir", "antecedencia"):
             cli.main([comando])
     return Previsor()
 
@@ -146,6 +160,37 @@ def test_motivos_explicam_a_previsao_inteira(treinado):
         assert (base * motivos.prod(axis=1)).iloc[0] == pytest.approx(chance.iloc[0])
 
 
+def test_calendario_e_o_mesmo_risco_do_voo(treinado):
+    """A célula do calendário e o bilhete não podem mostrar números diferentes."""
+    amanha, limite = (hoje() + timedelta(days=n) for n in (1, DIAS_COM_PREVISAO))
+    clima = previsao_sintetica([("SBGR",), ("SBFL",), ("SBSP",), ("SBKP",)], hoje(), limite)
+    rota, horas = ("GLO", "SBGR", "SBFL"), [time(7, 15), time(21)]
+    opcoes = treinado.calendario(*rota, amanha, horas, clima=clima)
+    assert len(opcoes) == 14 * 2 and opcoes["dia"].nunique() == 14
+    # Mesmo com dados para o dia, depois do limite o tempo fica de fora.
+    assert (opcoes["com_tempo"] == (opcoes["dia"] <= limite)).all()
+    for dia, tempo in ((amanha, clima), (limite + timedelta(days=1), None)):
+        voos = treinado.prever(*rota, [datetime.combine(dia, h) for h in horas], clima=tempo)
+        risco = opcoes.loc[opcoes["dia"] == dia, "risco"]
+        assert risco.tolist() == pytest.approx(voos["risco"].tolist())
+
+
+def test_antecedencia_compara_com_e_sem_o_tempo(treinado):
+    resumo = json.loads((config.MODELOS / "antecedencia.json").read_text(encoding="utf-8"))
+    assert [f["dias"] for f in resumo["por_antecedencia"]] == [[1, 3], [4, 7], [8, 10], [11, 14]]
+    assert all(f["previsoes"] > 0 for f in resumo["por_antecedencia"])
+    # O padrão plantado é o horário: escolher a hora ajuda.
+    hora = resumo["escolhas"]["hora"]
+    assert hora["menor_risco"] < hora["ao_acaso"] < hora["maior_risco"]
+
+
+def test_rodadas_alcancam_o_teste_e_nada_depois(monkeypatch):
+    monkeypatch.setattr(avaliacao, "TESTE", ("2026-05", "2026-10"))
+    dias = antecedencia.rodadas()
+    # A primeira ainda prevê o dia 1º de maio com 13 dias de antecedência.
+    assert str(dias[0].date()) == "2026-04-18" and str(dias[-1].date()) == "2026-10-27"
+
+
 def test_categoria_desconhecida_nao_quebra(dados_prontos, treinado):
     voo = dados_prontos.head(1).assign(empresa="XXX", origem="ZZZZ")
     assert 0 < treinado.modelo.prever(voo)[0] < 1
@@ -227,6 +272,8 @@ def test_painel(abrir_painel, com_rede):
     assert len(app.get("vega_lite_chart")) == 8
     assert "Passar de 2 horas" in _html(app)
     assert bool(app.info) != com_rede
+    assert _html(app).count('<th scope="row">') == 14
+    assert ("Daqui em diante, sem a previsão do tempo" in _html(app)) == com_rede
     # Trocar a empresa refaz as rotas e a previsão sem erro.
     app.selectbox[0].select("AZU").run()
     assert not app.exception
@@ -249,6 +296,21 @@ def test_link_abre_o_voo_compartilhado(abrir_painel, origem, destino):
     app.selectbox[2].select("SBGR").run()
     assert not app.exception
     assert f"{app.time_input[0].value:%H:%M}" != "17:40"
+
+
+@pytest.mark.parametrize(
+    ("dias", "primeiro"),
+    [(0, 1), (14, 1), (15, 9), (90, 84), (180, 167)],
+    ids=["hoje", "perto", "logo depois", "longe", "último dia"],
+)
+def test_calendario_acompanha_a_data(abrir_painel, dias, primeiro):
+    """Perto, são as próximas duas semanas; longe, as duas em volta do voo."""
+    app = abrir_painel(data=str(hoje() + timedelta(days=dias)))
+    linhas = re.findall(r'<th scope="row">\S+ (\S+)</th>', _html(app))
+    esperado = [hoje() + timedelta(days=primeiro + i) for i in range(14)]
+    assert linhas == [f"{dia:%d/%m}" for dia in esperado]
+    assert ('class="escolhido' in _html(app)) == (dias > 0)
+    assert bool(app.info) == (dias > DIAS_COM_PREVISAO)
 
 
 @pytest.mark.parametrize("data", ["2020-01-01", "9999-12-31", "31/12"])

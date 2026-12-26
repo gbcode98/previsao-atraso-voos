@@ -26,6 +26,9 @@ def main() -> None:
     risco = re.search(r'class="risco">(\d+%)<', html)
     if not risco:
         raise SystemExit("O painel abriu sem o risco do voo.")
+    dias = html.count('<th scope="row">')
+    if dias != 14:
+        raise SystemExit(f"O calendário veio com {dias} dias, e não 14.")
     print(f"Painel ok. Risco: {risco[1]}. Avisos: {[a.value for a in app.info]}")
 
 

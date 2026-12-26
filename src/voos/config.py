@@ -7,6 +7,7 @@ RAIZ = Path(os.environ.get("VOOS_RAIZ", Path(__file__).resolve().parents[2]))
 DADOS = RAIZ / "dados"
 BRUTO_VRA = DADOS / "bruto" / "vra"
 BRUTO_CLIMA = DADOS / "bruto" / "clima"
+BRUTO_RODADAS = DADOS / "bruto" / "rodadas"
 AERODROMOS_CSV = DADOS / "bruto" / "aerodromos.csv"
 # Cópia da lista da ANAC, que quase não muda, para quando o site não responder.
 AERODROMOS_COPIA = RAIZ / "referencia" / "aerodromos.csv"

@@ -5,7 +5,7 @@ histórico agregado e, se houver internet e o voo for nos próximos dias, da pre
 """
 
 from collections.abc import Callable
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -15,8 +15,11 @@ from voos import atributos, config, fontes, limpeza
 from voos.modelo import Modelo
 from voos.tamanho import Tamanho
 
-# O Open-Meteo prevê 16 dias; o último fica de fora porque o voo pode chegar no dia seguinte.
-DIAS_COM_PREVISAO = 14
+# O Open-Meteo prevê 16 dias, mas de 11 em diante o tempo mais atrapalha do que ajuda: no teste, o
+# modelo errou menos sem ele (`voos antecedencia`).
+DIAS_COM_PREVISAO = 10
+# Quantos dias o calendário do painel compara.
+DIAS_DO_CALENDARIO = 14
 # Até onde faz sentido prever: a malha das empresas muda, e o histórico envelhece.
 DIAS_A_FRENTE = 180
 # Em relação à média recente. No teste, atrasaram 4% dos voos de risco baixo, 9% dos de risco médio
@@ -225,6 +228,43 @@ class Previsor:
         """
         voos = self.atributos(*args, **kwargs)
         return voos.assign(risco=self.modelo.prever(voos)).join(self.tamanho.prever(voos))
+
+    def calendario(
+        self,
+        empresa: str,
+        origem: str,
+        destino: str,
+        inicio: date,
+        horarios: list[time],
+        clima: pd.DataFrame | None = None,
+    ) -> pd.DataFrame:
+        """O risco em cada dia e hora das duas semanas que começam em `inicio`.
+
+        Colunas `dia`, `hora`, `risco` e `com_tempo`: os dias depois de `DIAS_COM_PREVISAO` não usam
+        a previsão do tempo, mesmo que ela venha em `clima`.
+        """
+        limite = hoje() + timedelta(days=DIAS_COM_PREVISAO)
+        dias = [inicio + timedelta(days=i) for i in range(DIAS_DO_CALENDARIO)]
+        partes = []
+        for usa_tempo in (True, False):
+            opcoes = [
+                (dia, hora)
+                for dia in dias
+                if (clima is not None and dia <= limite) == usa_tempo
+                for hora in horarios
+            ]
+            if not opcoes:
+                continue
+            partidas = [datetime.combine(dia, hora) for dia, hora in opcoes]
+            voos = self.atributos(
+                empresa, origem, destino, partidas, clima=clima if usa_tempo else None
+            )
+            partes.append(
+                pd.DataFrame(opcoes, columns=["dia", "hora"]).assign(
+                    risco=self.modelo.prever(voos), com_tempo=usa_tempo
+                )
+            )
+        return pd.concat(partes, ignore_index=True)
 
     def motivos(self, voos: pd.DataFrame) -> pd.DataFrame:
         """Quanto cada grupo multiplica a chance de atraso (1 = não muda nada)."""

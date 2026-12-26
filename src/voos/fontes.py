@@ -24,6 +24,9 @@ URL_AERODROMOS = (
 )
 URL_PREVISAO_PASSADA = "https://previous-runs-api.open-meteo.com/v1/forecast"
 URL_PREVISAO = "https://api.open-meteo.com/v1/forecast"
+URL_RODADA = "https://single-runs-api.open-meteo.com/v1/forecast"
+# O modelo de tempo que o Open-Meteo escolhe para o Brasil: o do centro europeu.
+MODELO_DE_TEMPO = "ecmwf_ifs"
 
 # O arquivo de previsões passadas do Open-Meteo começa no fim de janeiro de 2024.
 INICIO_CLIMA = date(2024, 2, 1)
@@ -196,6 +199,48 @@ def baixar_clima(fim: date, inicio: date = INICIO_CLIMA) -> None:
             print(f"clima {a.aeroporto}: ok", flush=True)
 
 
+def baixar_rodadas(dias: Iterable[date]) -> None:
+    """A previsão inteira feita em cada um dos `dias`, com 16 dias de alcance (horas em UTC)."""
+    config.BRUTO_RODADAS.mkdir(parents=True, exist_ok=True)
+    locais = maiores_aeroportos(config.AEROPORTOS_COM_CLIMA)
+    with httpx.Client(timeout=120) as cliente:
+        for dia in dias:
+            destino = config.BRUTO_RODADAS / f"{dia:%Y-%m-%d}.parquet"
+            if destino.exists():
+                continue
+            comeco = time.monotonic()
+            respostas = _pedir_clima(
+                cliente,
+                URL_RODADA,
+                {
+                    "latitude": ",".join(map(str, locais["lat"])),
+                    "longitude": ",".join(map(str, locais["lon"])),
+                    "hourly": ",".join(config.VARIAVEIS_CLIMA),
+                    "run": f"{dia:%Y-%m-%d}T00:00",
+                    "forecast_days": 16,
+                    "models": MODELO_DE_TEMPO,
+                    "timezone": "UTC",
+                },
+                locais=len(locais),
+            )
+            _juntar(locais["aeroporto"], respostas).to_parquet(destino, index=False)
+            print(f"rodada {dia:%Y-%m-%d}: ok", flush=True)
+            chamadas = len(locais) * 16 / 14
+            espera = chamadas * 60 / CHAMADAS_POR_MINUTO - (time.monotonic() - comeco)
+            time.sleep(max(0, espera))
+
+
+def _juntar(siglas: Iterable[str], respostas: list[dict]) -> pd.DataFrame:
+    """As horas de cada lugar numa tabela só."""
+    partes = [
+        pd.DataFrame(horas).assign(aeroporto=sigla)
+        for sigla, horas in zip(siglas, respostas, strict=True)
+    ]
+    tabela = pd.concat(partes, ignore_index=True)
+    tabela["hora_utc"] = pd.to_datetime(tabela.pop("time"))
+    return tabela
+
+
 def previsao_do_tempo(locais: Locais, inicio: date, fim: date) -> pd.DataFrame:
     """Previsão atual de todos os `locais`, de `inicio` a `fim`, num pedido só (horas em UTC).
 
@@ -219,10 +264,4 @@ def previsao_do_tempo(locais: Locais, inicio: date, fim: date) -> pd.DataFrame:
             tentativas=3,
             com_pressa=True,
         )
-    partes = [
-        pd.DataFrame(horas).assign(aeroporto=sigla)
-        for sigla, horas in zip(siglas, respostas, strict=True)
-    ]
-    tabela = pd.concat(partes, ignore_index=True)
-    tabela["hora_utc"] = pd.to_datetime(tabela.pop("time"))
-    return tabela
+    return _juntar(siglas, respostas)

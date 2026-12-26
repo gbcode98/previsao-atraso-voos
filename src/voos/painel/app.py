@@ -17,6 +17,7 @@ from voos.painel.cores import CLARO, ESCURO, Cores, variaveis_css
 from voos.previsao import (
     DIAS_A_FRENTE,
     DIAS_COM_PREVISAO,
+    DIAS_DO_CALENDARIO,
     NOMES_EMPRESAS,
     RISCO_ALTO,
     RISCO_MEDIO,
@@ -97,6 +98,56 @@ def escolher(coluna, rotulo: str, campo: str, opcoes: list[str], formato) -> str
     return coluna.selectbox(rotulo, opcoes, key=campo, format_func=formato)
 
 
+def inicio_do_calendario(dia: date) -> date:
+    """As próximas duas semanas ou, se o voo for depois delas, as duas em volta dele."""
+    if dia <= hoje() + timedelta(days=DIAS_DO_CALENDARIO):
+        return hoje() + timedelta(days=1)
+    ultimo = hoje() + timedelta(days=DIAS_A_FRENTE - DIAS_DO_CALENDARIO + 1)
+    return min(dia - timedelta(days=DIAS_DO_CALENDARIO // 2 - 1), ultimo)
+
+
+def melhor_dia(opcoes: pd.DataFrame, hora: time, risco: float) -> str:
+    """O que a pessoa ganha trocando só o dia, e trocando o dia e a hora."""
+
+    def nome(dia: date) -> str:
+        return f"{cartoes.SEMANA[dia.weekday()]} {dia:%d/%m}"
+
+    na_hora = opcoes[opcoes["hora"] == hora]
+    so_o_dia = opcoes.loc[na_hora["risco"].idxmin()]
+    os_dois = opcoes.loc[opcoes["risco"].idxmin()]
+    if porcento(so_o_dia["risco"]) != porcento(risco) and so_o_dia["risco"] < risco:
+        texto = (
+            f"Sem mudar a hora, o menor risco é **{nome(so_o_dia['dia'])}**: "
+            f"{porcento(so_o_dia['risco'])}, contra {porcento(risco)} do voo escolhido."
+        )
+    else:
+        texto = f"Para sair às {hora:%H:%M}, nenhum destes dias tem risco menor que o escolhido."
+    menor = min(risco, so_o_dia["risco"])
+    if porcento(os_dois["risco"]) != porcento(menor) and os_dois["risco"] < menor:
+        texto += (
+            f" Mudando também a hora, é **{nome(os_dois['dia'])} às {os_dois['hora']:%H:%M}**: "
+            f"{porcento(os_dois['risco'])}."
+        )
+    return texto
+
+
+def licao_das_escolhas() -> str:
+    """O que aconteceu, no teste, com quem seguiria a sugestão do calendário."""
+    escolhas = json.loads((config.MODELOS / "antecedencia.json").read_text(encoding="utf-8"))[
+        "escolhas"
+    ]
+
+    def queda(troca: str) -> str:
+        e = escolhas[troca]
+        return f"de {porcento(e['ao_acaso'], 1)} para {porcento(e['menor_risco'], 1)}"
+
+    return (
+        f"Nos voos do teste, ficar com o melhor dia sem mudar a hora baixou os atrasos "
+        f"{queda('dia')}; ficar com a melhor hora do mesmo dia, {queda('hora')}. "
+        "As horas são as que a empresa voou nesta rota nos últimos meses: confira se há voo no dia."
+    )
+
+
 def meu_voo() -> None:
     p, tema = previsor(), cores()
     estado = st.session_state
@@ -148,21 +199,24 @@ def meu_voo() -> None:
         }
     )
 
-    aviso = None
+    distante = dia > hoje() + timedelta(days=DIAS_COM_PREVISAO)
+    comeco = inicio_do_calendario(dia)
+    previsao_do_tempo, falhou = None, False
     try:
-        tempo = p.buscar_clima(origem, destino, dia, obter=clima_da_rota)
-        if tempo is None:
-            aviso = (
-                f"Sem previsão do tempo para esta data (ela só alcança {DIAS_COM_PREVISAO} dias). "
-                "O risco abaixo usa só a rota, o horário e o histórico."
-            )
+        # A mesma consulta serve para o voo e para o calendário.
+        previsao_do_tempo = p.buscar_clima(origem, destino, min(dia, comeco), obter=clima_da_rota)
     except (httpx.HTTPError, RuntimeError):
-        tempo = None
-        aviso = (
+        falhou = True
+    tempo = None if distante else previsao_do_tempo
+    if distante:
+        st.info(
+            f"Faltam mais de {DIAS_COM_PREVISAO} dias: a previsão do tempo ainda erra demais e "
+            "fica fora da conta."
+        )
+    elif falhou:
+        st.info(
             "O serviço de previsão do tempo não respondeu. O risco abaixo não considera o tempo."
         )
-    if aviso:
-        st.info(aviso)
 
     # A hora escolhida entra com os minutos; as outras, na hora cheia.
     horarios = sorted({time(h) for h in horas if h != hora.hour} | {hora})
@@ -220,6 +274,15 @@ def meu_voo() -> None:
             "Só vale se o voo sair com mais de 30 minutos de atraso. "
             "A média é a dos voos que atrasaram desde abril de 2024."
         )
+
+    opcoes_de_voo = p.calendario(
+        empresa, origem, destino, comeco, horarios, clima=previsao_do_tempo
+    )
+    with st.container(key="cartao-calendario"):
+        st.subheader("Qual o melhor dia para voar?")
+        st.write(melhor_dia(opcoes_de_voo, hora, risco))
+        st.html(cartoes.calendario(opcoes_de_voo, (dia, hora), p.taxa_geral))
+        st.caption(licao_das_escolhas())
 
     fatores = p.motivos(voos.iloc[[escolhido]]).iloc[0]
     # Dobrar (2×) e cair à metade (0,5×) pesam o mesmo, como no tamanho das barras.
@@ -319,6 +382,22 @@ def confianca() -> None:
             titulos = f"Chance prevista de passar de {limite}", f"Passaram de {limite}"
             grafico = graficos.calibracao(faixas, *titulos, altura=260, cores=tema)
             coluna.altair_chart(grafico, width="stretch")
+
+    st.markdown("**E com mais dias de antecedência?**")
+    st.caption(
+        "ROC AUC dos mesmos voos, previstos com o tempo que se anunciava dias antes. Depois de "
+        f"{DIAS_COM_PREVISAO} dias ele atrapalha, e o painel deixa de usar."
+    )
+    antes = json.loads((config.MODELOS / "antecedencia.json").read_text(encoding="utf-8"))
+    linhas = [
+        {
+            "Dias antes do voo": "{} a {}".format(*faixa["dias"]),
+            "Com a previsão do tempo": f"{faixa['com_tempo']['roc_auc']:.3f}".replace(".", ","),
+            "Sem ela": f"{faixa['sem_tempo']['roc_auc']:.3f}".replace(".", ","),
+        }
+        for faixa in antes["por_antecedencia"]
+    ]
+    st.dataframe(pd.DataFrame(linhas), hide_index=True)
 
     st.markdown("**Todas as comparações**")
     linhas = [

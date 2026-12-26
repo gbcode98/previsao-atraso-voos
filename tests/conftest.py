@@ -125,6 +125,14 @@ def previsao_sintetica(locais, inicio, fim) -> pd.DataFrame:
     return clima[clima["aeroporto"].isin([sigla for sigla, *_ in locais])]
 
 
+def rodadas_sinteticas(dias) -> None:
+    """No lugar do download das rodadas antigas: 16 dias de previsão a partir de cada uma."""
+    config.BRUTO_RODADAS.mkdir(parents=True, exist_ok=True)
+    for dia in dias:
+        clima = clima_sintetico(str(dia.date()), f"{(dia + timedelta(days=15)).date()} 23:00")
+        clima.to_parquet(config.BRUTO_RODADAS / f"{dia:%Y-%m-%d}.parquet", index=False)
+
+
 @pytest.fixture(scope="session")
 def dados_prontos():
     """Dez meses de dados sintéticos, já limpos e com atributos."""
