@@ -118,21 +118,27 @@ def _periodos(inicio: date, fim: date) -> Iterable[tuple[date, date]]:
         inicio = ate + timedelta(days=1)
 
 
-def _pedir_clima(cliente: httpx.Client, url: str, parametros: dict, tentativas: int = 5) -> dict:
+def _pedir_clima(
+    cliente: httpx.Client, url: str, parametros: dict, tentativas: int = 5, com_pressa: bool = False
+) -> dict:
+    """Repete o pedido que falha, ou que volta sem os dados. `com_pressa` não espera nada."""
+    erro = None
     for tentativa in range(tentativas):
-        ultima = tentativa == tentativas - 1
+        espera = 3 * 2**tentativa
         try:
             resposta = cliente.get(url, params=parametros)
             if resposta.status_code == 429:
-                if not ultima:
-                    time.sleep(60)
-                continue
+                if com_pressa:
+                    break
+                espera = 60
             resposta.raise_for_status()
             return resposta.json()["hourly"]
-        except httpx.TransportError:
-            if not ultima:
-                time.sleep(3 * 2**tentativa)
-    raise RuntimeError(f"O Open-Meteo não respondeu (tentativas: {tentativas}).")
+        # Às vezes uma página de erro chega com código 200: não é JSON ou não tem as horas.
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as falha:
+            erro = falha
+        if not com_pressa and tentativa < tentativas - 1:
+            time.sleep(espera)
+    raise RuntimeError(f"O Open-Meteo não respondeu (tentativas: {tentativa + 1}).") from erro
 
 
 def baixar_clima(fim: date, inicio: date = INICIO_CLIMA) -> None:
@@ -177,9 +183,10 @@ def baixar_clima(fim: date, inicio: date = INICIO_CLIMA) -> None:
 def previsao_do_tempo(lat: float, lon: float, dia: date) -> pd.DataFrame:
     """Previsão atual para a véspera, o dia e o dia seguinte (horas em UTC).
 
-    Uma tentativa só: há alguém esperando a página, e o painel sabe responder sem o tempo.
+    Tentativas curtas: há alguém esperando a página, e o painel sabe responder sem o tempo. A
+    resposta normal leva 1 ou 2 segundos; conexão que passa disso travou, e o melhor é abrir outra.
     """
-    with httpx.Client(timeout=8) as cliente:
+    with httpx.Client(timeout=httpx.Timeout(4, connect=2.5)) as cliente:
         horas = _pedir_clima(
             cliente,
             URL_PREVISAO,
@@ -191,7 +198,8 @@ def previsao_do_tempo(lat: float, lon: float, dia: date) -> pd.DataFrame:
                 "end_date": str(dia + timedelta(days=1)),
                 "timezone": "UTC",
             },
-            tentativas=1,
+            tentativas=3,
+            com_pressa=True,
         )
     tabela = pd.DataFrame(horas)
     tabela["hora_utc"] = pd.to_datetime(tabela.pop("time"))
