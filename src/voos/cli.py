@@ -10,6 +10,7 @@ from pathlib import Path
 import pandas as pd
 
 from voos import (
+    antecedencia,
     atributos,
     avaliacao,
     config,
@@ -91,6 +92,19 @@ def testar(args: argparse.Namespace) -> None:
     for nome, valores in resumo["tamanho"].items():
         print(f"\n{nome}, entre {valores['voos']} voos atrasados")
         print(pd.DataFrame(valores["geral"]).T.round(4).to_string())
+
+
+def medir_antecedencia(args: argparse.Namespace) -> None:
+    fontes.baixar_rodadas(antecedencia.rodadas())
+    ajuste = _ler_ajuste()
+    resumo = antecedencia.resumir(antecedencia.medir(ajuste["parametros"], ajuste["arvores"]))
+    _gravar_json(config.MODELOS / "antecedencia.json", resumo)
+    for faixa in resumo["por_antecedencia"]:
+        com, sem = faixa["com_tempo"]["roc_auc"], faixa["sem_tempo"]["roc_auc"]
+        print("{} a {} dias antes: ".format(*faixa["dias"]), end="")
+        print(f"ROC AUC {com:.3f} com o tempo e {sem:.3f} sem")
+    for troca, e in resumo["escolhas"].items():
+        print(f"{troca}: {e['ao_acaso']:.1%} ao acaso, {e['menor_risco']:.1%} no menor risco")
 
 
 def _treinar_e_salvar(voos: pd.DataFrame, ate: str | None = None) -> None:
@@ -186,7 +200,7 @@ def prever(args: argparse.Namespace) -> None:
         )
     clima, sem_clima = None, "ela foi desligada."
     if not args.sem_clima:
-        sem_clima = f"ela só vai de hoje até {DIAS_COM_PREVISAO} dias à frente."
+        sem_clima = f"ela só ajuda de hoje até {DIAS_COM_PREVISAO} dias à frente."
         try:
             clima = previsor.buscar_clima(args.origem, args.destino, args.partida.date())
         except RuntimeError:
@@ -228,6 +242,7 @@ def main(argumentos: list[str] | None = None) -> None:
         ("preparar", preparar, "limpa os voos e calcula os atributos"),
         ("ajustar", ajustar, "escolhe os parâmetros nos meses de validação"),
         ("testar", testar, "mede o modelo mês a mês no período de teste"),
+        ("antecedencia", medir_antecedencia, "mede o modelo de 1 a 14 dias antes do voo"),
         ("reconstruir", reconstruir, "refaz o acompanhamento dos meses passados"),
         ("novidade", novidade, "mostra o mês novo da ANAC, se houver"),
         ("painel", painel, "abre o painel no navegador"),

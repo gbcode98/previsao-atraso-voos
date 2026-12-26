@@ -195,3 +195,22 @@ def test_download_do_tempo_cobre_a_ultima_noite_do_mes(tmp_path, monkeypatch):
     monkeypatch.setattr(fontes, "baixar_clima", pedidos.append)
     cli.main(["baixar", "--ate", "2026-10"])
     assert pedidos == [date(2026, 11, 1)]
+
+
+def test_rodada_antiga_e_baixada_uma_vez(rede, tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "BRUTO_RODADAS", tmp_path)
+    dois = pd.DataFrame({"aeroporto": ["SBFL", "SBGR"], "lat": [-27.6, -23.4], "lon": [-48, -46]})
+    monkeypatch.setattr(fontes, "maiores_aeroportos", lambda _: dois)
+    pedidos = []
+
+    def responder(pedido):
+        pedidos.append(pedido.url.params)
+        return httpx.Response(200, json=[{"hourly": HORAS}] * 2)
+
+    rede(responder)
+    for _ in range(2):
+        fontes.baixar_rodadas([date(2026, 5, 1), date(2026, 5, 5)])
+    assert [p["run"] for p in pedidos] == ["2026-05-01T00:00", "2026-05-05T00:00"]
+    assert pedidos[0]["models"] == fontes.MODELO_DE_TEMPO
+    rodada = pd.read_parquet(tmp_path / "2026-05-05.parquet")
+    assert rodada["aeroporto"].tolist() == ["SBFL", "SBGR"]

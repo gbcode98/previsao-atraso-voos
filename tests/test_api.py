@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from voos import api as modulo
 from voos import avaliacao, cli, config, fontes, monitoramento, tamanho
-from voos.previsao import GRUPOS, SEM_TEMPO, Previsor, hoje
+from voos.previsao import DIAS_COM_PREVISAO, GRUPOS, SEM_TEMPO, Previsor, hoje
 
 
 @pytest.fixture(scope="module")
@@ -81,7 +81,10 @@ def test_tempo_e_consultado_uma_vez_por_rota(cliente, consultas):
     [(locais, inicio, fim)] = consultas
     # Florianópolis e os três de São Paulo.
     assert [sigla for sigla, *_ in locais] == ["SBFL", "SBGR", "SBKP", "SBSP"]
-    assert (inicio, fim) == (hoje() - timedelta(days=1), hoje() + timedelta(days=15))
+    assert (inicio, fim) == (
+        hoje() - timedelta(days=1),
+        hoje() + timedelta(days=DIAS_COM_PREVISAO + 1),
+    )
     outro_dia = _pedido(partida=f"{hoje() + timedelta(days=5)}T21:15:00")
     volta = _pedido(origem="SBFL", destino="SBGR")
     for pedido in (_pedido(), outro_dia, volta):
@@ -100,8 +103,9 @@ def test_sem_o_servico_de_tempo_a_api_responde(cliente, monkeypatch, erro):
     assert resposta.json()["usou_previsao_do_tempo"] is False
 
 
-def test_voo_distante_nao_usa_o_tempo(cliente, consultas):
-    longe = _pedido(partida=f"{hoje() + timedelta(days=60)}T10:00:00")
+@pytest.mark.parametrize("dias", [DIAS_COM_PREVISAO + 1, 60])
+def test_voo_distante_nao_usa_o_tempo(cliente, consultas, dias):
+    longe = _pedido(partida=f"{hoje() + timedelta(days=dias)}T10:00:00")
     assert cliente.post("/previsoes", json=longe).json()["usou_previsao_do_tempo"] is False
     assert not consultas
 
