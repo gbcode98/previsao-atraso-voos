@@ -1,5 +1,6 @@
 """Do treino ao painel, com dados sintéticos: os mesmos comandos que uma pessoa usaria."""
 
+import re
 from datetime import datetime
 
 import numpy as np
@@ -215,12 +216,16 @@ def abrir_painel(treinado, monkeypatch):
     return abrir
 
 
+def _html(app: AppTest) -> str:
+    return "".join(pedaco.proto.body for pedaco in app.get("html"))
+
+
 @pytest.mark.parametrize("com_rede", [True, False], ids=["com tempo", "serviço fora do ar"])
 def test_painel(abrir_painel, com_rede):
     app = abrir_painel(com_rede)
-    assert app.metric[0].value.endswith("%")
+    assert re.search(r'class="risco">\d+%<', _html(app))
     assert len(app.get("vega_lite_chart")) == 8
-    assert any("Passar de 2 horas" in m.value for m in app.markdown)
+    assert "Passar de 2 horas" in _html(app)
     assert bool(app.info) != com_rede
     # Trocar a empresa refaz as rotas e a previsão sem erro.
     app.selectbox[0].select("AZU").run()
@@ -228,13 +233,18 @@ def test_painel(abrir_painel, com_rede):
     assert app.query_params["empresa"] == "AZU"
 
 
-def test_link_abre_o_voo_compartilhado(abrir_painel):
-    voo = {"empresa": "AZU", "origem": "SBEG", "destino": "SBFL", "hora": "17:40"}
+@pytest.mark.parametrize(
+    ("origem", "destino"), [("MAO", "FLN"), ("SBEG", "SBFL")], ids=["novo", "antigo"]
+)
+def test_link_abre_o_voo_compartilhado(abrir_painel, origem, destino):
+    voo = {"empresa": "AZU", "origem": origem, "destino": destino, "hora": "17:40"}
     dia = str(hoje() + pd.Timedelta(days=3))
     app = abrir_painel(**voo, data=dia)
     assert [c.value for c in app.selectbox] == ["AZU", "SBEG", "SBFL"]
     assert str(app.date_input[0].value) == dia
     assert f"{app.time_input[0].value:%H:%M}" == "17:40"
+    # O link que a página monta usa sempre as siglas da passagem.
+    assert (app.query_params["origem"], app.query_params["destino"]) == ("MAO", "FLN")
     # Mudar a rota troca a hora do link por uma em que a empresa voa a rota nova.
     app.selectbox[2].select("SBGR").run()
     assert not app.exception

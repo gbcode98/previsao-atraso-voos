@@ -3,6 +3,7 @@
 Usa a previsão do tempo de verdade; se ela não responder, o painel tem de funcionar sem ela.
 """
 
+import re
 from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
@@ -21,7 +22,11 @@ def main() -> None:
     graficos = len(app.get("vega_lite_chart"))
     if graficos != 8 or [c.value for c in app.selectbox] != ["GLO", "SBFL", "SBGR"]:
         raise SystemExit(f"Painel incompleto: {graficos} gráficos, {app.selectbox}")
-    print(f"Painel ok. Risco: {app.metric[0].value}. Avisos: {[a.value for a in app.info]}")
+    html = "".join(pedaco.proto.body for pedaco in app.get("html"))
+    risco = re.search(r'class="risco">(\d+%)<', html)
+    if not risco:
+        raise SystemExit("O painel abriu sem o risco do voo.")
+    print(f"Painel ok. Risco: {risco[1]}. Avisos: {[a.value for a in app.info]}")
 
 
 if __name__ == "__main__":

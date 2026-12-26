@@ -1,0 +1,112 @@
+/* As cores são variáveis: vêm de cores.py, conforme o tema claro ou escuro. */
+
+[data-testid="stMainBlockContainer"] { max-width: 1180px; padding: 2.2rem 1rem 3rem; }
+[data-testid="stHeader"] { background: transparent; }
+
+.topo { display: flex; align-items: center; gap: 1rem; }
+.topo h1 { font-size: 1.9rem; line-height: 1.2; margin: 0; padding: 0; }
+.topo p { margin: .3rem 0 0; color: var(--texto-2); font-size: .9rem; }
+.topo .marca {
+  flex: none; width: 3.1rem; height: 3.1rem; border-radius: .9rem; background: #12305a;
+  display: grid; place-items: center;
+}
+.topo .marca img { width: 1.9rem; }
+.topo a { color: var(--azul); }
+
+[class*="st-key-cartao"] {
+  background: var(--fundo); border: 1px solid var(--borda); border-radius: 1rem;
+  padding: 1.1rem 1.3rem;
+}
+[class*="st-key-cartao"] h3 { font-size: 1.15rem; padding: 0 0 .5rem; }
+[data-testid="stMetric"] { background: var(--fundo); }
+
+/* Os textos e as linhas dos gráficos também acompanham a troca de tema. */
+svg.marks { background: transparent !important; }
+svg.marks .role-mark text { fill: var(--texto); }
+svg.marks :is(.role-axis-label, .role-axis-title, .role-legend-label) text { fill: var(--texto-2); }
+svg.marks .role-axis-grid line { stroke: var(--grade); }
+
+/* O bilhete: o voo à esquerda, o risco à direita, e o picote no meio. */
+.bilhete {
+  display: flex; flex-wrap: wrap; border-radius: 1rem; overflow: hidden;
+  background: var(--fundo); border: 1px solid var(--borda); color: var(--texto);
+}
+.bilhete small { display: block; font-size: .75rem; opacity: .8; }
+.bilhete .voo {
+  flex: 1 1 20rem; background: #12305a; color: #fff; padding: 1.5rem 1.6rem;
+  display: flex; flex-direction: column; justify-content: space-between; gap: 1.4rem;
+}
+.rota { display: flex; align-items: center; justify-content: space-between; gap: .8rem; }
+.rota > div { flex: 1 1 0; min-width: 0; }
+.rota > div:last-child { text-align: right; }
+.rota b {
+  display: block; font-family: B612, sans-serif; font-size: 2.7rem; line-height: 1.15;
+}
+.rota span { font-size: .85rem; color: #cfe0f5; }
+.rota .seta { flex: none; width: 2.2rem; display: none; }
+.arco { width: 100%; max-height: 7rem; }
+.dados {
+  display: flex; gap: 1.2rem; justify-content: space-between;
+  border-top: 1px solid rgba(255, 255, 255, .2); padding-top: 1rem;
+}
+.dados strong { font-size: .98rem; white-space: nowrap; }
+.bilhete .resposta {
+  flex: 1.35 1 21rem; padding: 1.3rem 1.6rem; border-left: 2px dashed var(--eixo);
+}
+.numero { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.risco { font-family: B612, sans-serif; font-weight: 700; font-size: 3.6rem; line-height: 1.1; }
+.selo { padding: .3rem .8rem; border-radius: 2rem; font-weight: 600; font-size: .95rem; }
+.selo.baixo { color: var(--baixo); background: var(--baixo-fundo); }
+.selo.medio { color: var(--medio); background: var(--medio-fundo); }
+.selo.alto { color: var(--alto); background: var(--alto-fundo); }
+.resposta p { margin: .4rem 0 .9rem; line-height: 1.45; }
+.avioes { display: block; width: 100%; max-width: 30rem; }
+.resposta .legenda { margin: .6rem 0 0; font-size: .88rem; color: var(--texto-2); }
+.legenda strong { color: var(--texto); }
+.legenda i {
+  display: inline-block; width: .7rem; height: .7rem; border-radius: .2rem;
+  background: var(--vermelho); margin-right: .45rem;
+}
+
+.medidas { display: grid; gap: 1.3rem; padding-top: .3rem; }
+.medida > div:first-child { display: flex; justify-content: space-between; align-items: baseline; }
+.medida b { font-family: B612, sans-serif; font-size: 1.35rem; }
+.medida small { color: var(--texto-2); font-size: .82rem; }
+.trilho {
+  position: relative; height: .6rem; border-radius: .3rem; background: var(--grade);
+  margin: .3rem 0 .35rem;
+}
+.trilho i { position: absolute; inset: 0 auto 0 0; border-radius: .3rem; background: var(--azul); }
+.trilho u { position: absolute; top: -.2rem; bottom: -.2rem; width: 2px; background: var(--texto); }
+
+ul.motivos { list-style: none; margin: 0; padding: 0; display: grid; gap: .9rem; }
+ul.motivos li { display: flex; align-items: center; gap: .8rem; margin: 0; padding: 0; }
+ul.motivos i {
+  flex: none; width: 2.1rem; height: 2.1rem; border-radius: 50%; font-style: normal;
+  display: grid; place-items: center; font-size: 1.05rem;
+}
+.motivos .sobe { color: var(--alto); background: var(--alto-fundo); }
+.motivos .desce { color: var(--azul); background: var(--grade); }
+.motivos b, .motivos span { display: block; }
+.motivos span { color: var(--texto-2); font-size: .9rem; }
+
+/* No celular, os campos ficam em três linhas, para a resposta aparecer antes. */
+@media (max-width: 760px) {
+  [data-testid="stMainBlockContainer"] { padding: 3.2rem .9rem 3rem; }
+  .topo { gap: .8rem; }
+  .topo h1 { font-size: 1.45rem; }
+  .topo p { font-size: .82rem; }
+  [class*="st-key-cartao"] { padding: .9rem 1rem; }
+  .st-key-cartao-campos [data-testid="stHorizontalBlock"] { flex-wrap: wrap; gap: .6rem; }
+  .st-key-cartao-campos [data-testid="stColumn"] {
+    flex: 1 1 calc(50% - .6rem); min-width: calc(50% - .6rem);
+  }
+  .st-key-cartao-campos [data-testid="stColumn"]:first-child { flex-basis: 100%; }
+  .bilhete { flex-direction: column; }
+  .bilhete .voo, .bilhete .resposta { flex: none; }
+  .bilhete .voo { padding: 1.1rem 1.1rem; gap: .9rem; }
+  .bilhete .resposta { padding: 1rem 1.1rem; border-left: 0; border-top: 2px dashed var(--eixo); }
+  .rota b { font-size: 2.1rem; }
+  .rota .seta { display: block; }
+  .arco { display: none; }
+}
