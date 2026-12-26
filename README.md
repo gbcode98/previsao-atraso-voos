@@ -1,8 +1,9 @@
 # Meu voo vai atrasar?
 
 Modelo de machine learning que estima, cerca de um dia antes, a chance de um voo doméstico no
-Brasil sair com **mais de 30 minutos de atraso**. Usa 2,2 milhões de voos da ANAC e a previsão do
-tempo do Open-Meteo. Tudo é gratuito, sem chave e sem cadastro.
+Brasil sair com **mais de 30 minutos de atraso** e, se atrasar, a de passar de 1 e de 2 horas. Usa
+2,2 milhões de voos da ANAC e a previsão do tempo do Open-Meteo. Tudo é gratuito, sem chave e sem
+cadastro.
 
 **[Abrir o painel e consultar um voo](https://previsao-atraso-voos-gbcode98.streamlit.app)**
 (se ele estiver dormindo, clique para acordar e espere um pouco)
@@ -18,18 +19,37 @@ Teste com 393 mil voos de maio a outubro de 2026, que o modelo não viu:
 | Mesma taxa para todos | – | 7,9% (a média) |
 | Consulta ao histórico da mesma empresa, rota e horário | 0,636 | 14,9% |
 | Regressão logística | 0,654 | 17,4% |
-| **LightGBM (modelo final)** | **0,681** | **19,8%** |
+| **LightGBM (modelo final)** | **0,680** | **19,8%** |
 
-- O ganho de ROC AUC sobre a consulta ao histórico fica entre 0,030 e 0,059 (intervalo de 95%, com
+- O ganho de ROC AUC sobre a consulta ao histórico fica entre 0,029 e 0,057 (intervalo de 95%, com
   sorteio por dia) e aparece nos seis meses. Olhando mais para trás, porém, há meses em que ele
   perde: veja [Monitoramento](#monitoramento).
-- As probabilidades são confiáveis: no décimo de maior risco, a previsão média foi 19,5% e
+- As probabilidades são confiáveis: no décimo de maior risco, a previsão média foi 18,6% e
   atrasaram 19,8%.
 - **É um modelo útil, não uma bola de cristal.** Ele separa voos de risco baixo e alto, mas mesmo
   entre os de maior risco cerca de quatro em cada cinco não atrasam. Boa parte dos atrasos
   nasce no próprio dia (manutenção, tripulação, avião que chegou tarde) e ninguém sabe na véspera.
 
 ![Calibração do modelo e comparação mês a mês com o histórico](docs/confianca.png)
+
+### Se atrasar, será muito?
+
+Prever os minutos quase não ganhava de responder sempre a mediana, então o modelo responde outra
+pergunta: se o voo atrasar, qual a chance de passar de 1 hora e de 2 horas? Entre os 30.990 voos do
+teste que atrasaram:
+
+| | Passaram de 1 h | Passaram de 2 h |
+|---|---|---|
+| Todos os atrasados | 36,3% | 11,0% |
+| Os 10% de maior chance, pela regressão logística | 49,7% | 21,7% |
+| **Os 10% de maior chance, pelo LightGBM** | **53,3%** | **24,7%** |
+
+Ele erra menos do que dizer sempre a média, e menos do que a regressão logística, nos seis meses. São
+dois modelos em cadeia: um diz se o atraso passa de 1 hora, e o outro, se um que passou de 1 hora
+chega a 2. Assim, a chance de 2 horas nunca sai maior que a de 1.
+
+Um padrão que aparece nos dados: quem sai entre 5h e 7h raramente atrasa (3% dos voos), mas, quando
+atrasa, mais da metade passa de 1 hora.
 
 ## O cuidado principal: só usar o que se sabia antes do voo
 
@@ -43,8 +63,8 @@ mês M só enxerga:
 | Tempo | A **previsão feita um dia antes** de cada hora, não o tempo que fez |
 
 O teste repete o uso real: para prever cada mês, o modelo é treinado de novo só com o que já estava
-publicado. As escolhas usaram só meses anteriores ao teste: os parâmetros, de janeiro a abril de 2026,
-e os atributos novos, de abril de 2025 a abril de 2026.
+publicado. As escolhas usaram só meses anteriores ao teste: os parâmetros, de janeiro a abril de 2026;
+os atributos novos e os modelos do tamanho do atraso, de abril de 2025 a abril de 2026.
 
 Um teste automático protege essa regra: ele inverte todos os atrasos ainda não publicados e exige
 que os atributos do voo não mudem.
@@ -53,12 +73,12 @@ que os atributos do voo não mudem.
 
 | Mudança | ROC AUC | Diferença para o modelo (IC de 95%) |
 |---|---|---|
-| Sem previsão do tempo | 0,662 | perde de 0,007 a 0,033 |
-| Sem histórico de atrasos | 0,672 | perde de 0,006 a 0,013 |
-| Com os atrasos de 8 a 2 dias antes | 0,683 | nenhuma clara (de -0,002 a +0,004) |
+| Sem previsão do tempo | 0,662 | perde de 0,005 a 0,032 |
+| Sem histórico de atrasos | 0,671 | perde de 0,006 a 0,012 |
+| Com os atrasos de 8 a 2 dias antes | 0,682 | nenhuma clara (de -0,002 a +0,005) |
 
 A previsão do tempo é o que mais ajuda, sobretudo nos voos que saem de São Paulo ou Campinas ou
-chegam lá: o ROC AUC sobe de 0,656 para 0,681. Nos demais, sobe de 0,627 para 0,640.
+chegam lá: o ROC AUC sobe de 0,655 para 0,679. Nos demais, sobe de 0,627 para 0,639.
 E esperar a publicação da ANAC não custa desempenho: dados diários não melhorariam o modelo.
 
 ### O vendaval que o modelo não via
@@ -78,12 +98,32 @@ e o mês do ano. O resultado nos meses de teste, que não participaram da escolh
 | Versão | ROC AUC | Atrasos entre os 10% de maior risco |
 |---|---|---|
 | Anterior | 0,675 | 18,9% |
-| **Atual** | **0,681** | **19,8%** |
+| **Atual** | **0,680** | **19,8%** |
 
-O ganho fica entre 0,003 e 0,010 (IC de 95%) e aparece nos seis meses.
+O ganho fica entre 0,002 e 0,009 (IC de 95%). Aparece nos seis meses, mas em agosto é quase zero.
 
 Na validação, três ideias não trouxeram ganho a mais e ficaram de fora: treinar também com 2022 e 2023, usar
 o tempo nas bases de cada empresa e dar mais peso aos meses recentes.
+
+### Os cinco voos que ensinaram a coisa errada
+
+Conferindo a previsão de um voo comum, para dali a três semanas, o modelo disse que, se atrasasse,
+teria 65% de chance de passar de 1 hora. A média é 39%.
+
+A causa: o download do tempo parava à meia-noite UTC, 21h em Brasília. Dos quase 2 milhões de voos do
+treino, só os 148 da última noite estavam sem o tempo de São Paulo. Cinco deles atrasaram, quatro por
+mais de 1 hora, e o modelo aprendeu que "sem previsão do tempo" quer dizer "atraso longo". É a situação
+de toda data distante. O risco de atraso errava para o outro lado: sem o tempo, outubro de 2026 dava 6,7%
+em média, contra 8,0% sem esses voos no treino.
+
+As métricas não mostravam nada, porque no teste quase todo voo tem previsão do tempo. A correção:
+
+- o download cobre também o dia seguinte ao fim do mês;
+- 10% dos voos do treino ficam sem o tempo, de propósito, para o modelo aprender a responder sem ele;
+- o teste mede também esse caso, e um teste automático refaz o defeito e exige que ele não volte.
+
+O mesmo voo agora recebe 39%. Com data distante, o ROC AUC é 0,661, o mesmo nível de um modelo treinado
+só para isso (0,662).
 
 ## Como rodar
 
@@ -120,23 +160,25 @@ curl -X POST http://localhost:8000/previsoes -H "Content-Type: application/json"
 
 ```json
 {
-  "risco": 0.0827,
+  "risco": 0.0917,
+  "se_atrasar": {"mais_de_1h": 0.3875, "mais_de_2h": 0.1175},
   "media_recente": 0.0788,
   "usou_previsao_do_tempo": false,
   "motivos": [
-    {"grupo": "Aeroportos", "fator": 1.291},
-    {"grupo": "Horário", "fator": 1.263},
+    {"grupo": "Horário", "fator": 1.306},
+    {"grupo": "Aeroportos", "fator": 1.184},
     "..."
   ],
   "dados_ate": "2026-10"
 }
 ```
 
-Fator acima de 1 aumenta o risco, e abaixo de 1 diminui.
+Fator acima de 1 aumenta o risco, e abaixo de 1 diminui. `se_atrasar` só vale para o caso de o voo
+atrasar: não é a chance de qualquer voo passar de 1 ou 2 horas.
 
 | Endereço | O que faz |
 |---|---|
-| `POST /previsoes` | Risco de um voo e o que pesou nele |
+| `POST /previsoes` | Risco de um voo, o tamanho provável do atraso e o que pesou no risco |
 | `GET /rotas` | Rotas que podem ser consultadas, com filtro por empresa e origem |
 | `GET /saude` | Diz se o serviço está de pé e até que mês vão os dados |
 
@@ -177,10 +219,11 @@ flowchart LR
 | `src/voos/limpeza.py` | Um registro por voo doméstico de passageiros realizado |
 | `src/voos/atributos.py` | Os 39 atributos, com a mesma conta no treino e no uso |
 | `src/voos/modelo.py` | LightGBM e as referências que ele precisa superar |
+| `src/voos/tamanho.py` | Se atrasar, a chance de passar de 1 e de 2 horas |
 | `src/voos/avaliacao.py` | Ajuste, teste mês a mês, experimentos e intervalos |
 | `src/voos/retreino.py` | Conferência do mês novo e comparação entre o modelo atual e o candidato |
 | `src/voos/monitoramento.py` | O previsto contra o que aconteceu, mês a mês, e os alertas |
-| `src/voos/previsao.py` | Risco de um voo futuro e o que pesou nele |
+| `src/voos/previsao.py` | Risco e tamanho do atraso de um voo futuro, e o que pesou no risco |
 | `src/voos/api.py` | A API |
 | `src/voos/painel/` | O painel |
 
@@ -192,7 +235,8 @@ Quando a ANAC publica um mês novo, o GitHub Actions refaz o caminho inteiro sem
 2. **Confere os dados.** Dias faltando, volume fora do normal ou falta de previsão do tempo param o
    processo antes do treino.
 3. **Compara o modelo atual com um candidato** nos últimos 10 dias do mês novo, que nenhum dos dois
-   viu. O modelo só é trocado se o candidato errar menos.
+   viu. O modelo só é trocado se o candidato errar menos. Quem decide é o modelo de risco; os do
+   tamanho do atraso são trocados junto, e a comparação deles também vai no PR.
 4. **Abre um PR** com a comparação e a decisão. Uma pessoa revisa e faz o merge, e o painel se
    atualiza.
 
@@ -217,12 +261,14 @@ Para ter com o que comparar, os 19 meses de abril de 2025 a outubro de 2026 fora
 cada um previsto por um modelo treinado só com o que já estava publicado. Isso mostrou o que o teste
 de seis meses não mostrava:
 
-- **O modelo ganha em 17 dos 19 meses.** Perde em agosto e, por muito pouco, em novembro de 2025. A
+- **O modelo ganha em 17 dos 19 meses.** Perde em agosto e, por muito pouco, em julho de 2025. A
   primeira versão ganhava em 15.
-- **O nível ainda escapa em meses atípicos.** Em dezembro de 2025 ele prevê 10,6% de atrasos, e houve
+- **O nível ainda escapa em meses atípicos.** Em dezembro de 2025 ele prevê 10,9% de atrasos, e houve
   15,6%. A primeira versão previa 8,3%.
 - **O mês do ano ajuda, mas cobra um preço.** Com só um ou dois anos de cada mês no treino, ele
   exagerou em novembro de 2025: previu 10,1% porque o de 2024 tinha sido ruim, e houve 7,3%.
+
+- **O tamanho do atraso é mais estável.** Os dois modelos ganham de dizer sempre a média nos 19 meses.
 
 O vento e o mês do ano foram escolhidos olhando os meses até abril de 2026, e o limite de 1,4, todos
 os 19. A prova deles são os próximos meses.
@@ -234,7 +280,7 @@ os 19. A prova deles são os próximos meses.
 - [x] **2. Retreino mensal**: o mês novo da ANAC entra sozinho, e o modelo só é trocado se melhorar
 - [x] **3. Monitoramento**: o que foi previsto contra o que aconteceu, com aviso quando piorar
 - [x] **4. API e Docker**: o modelo como serviço
-- [ ] **5. Modelo melhor**: o vento e a época do ano já entraram; falta prever quanto o voo vai atrasar
+- [x] **5. Modelo melhor**: o vento, a época do ano e, se atrasar, a chance de passar de 1 e de 2 horas
 
 ## Limites
 
@@ -243,6 +289,7 @@ os 19. A prova deles são os próximos meses.
 - Os 40 maiores aeroportos têm previsão do tempo; nos demais, o modelo usa só o resto.
 - O modelo foi treinado com a previsão de um dia antes. Para datas mais distantes a previsão do
   tempo erra mais, e o risco também. Depois de 14 dias, ele não usa o tempo.
+- O tamanho do atraso é uma chance entre os voos que atrasam, não uma previsão de minutos.
 - Em meses fora do padrão o nível geral escapa, como mostra o [monitoramento](#monitoramento).
 - "O que pesou" mostra a conta do modelo, não a causa do atraso.
 
