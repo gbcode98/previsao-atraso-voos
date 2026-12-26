@@ -79,6 +79,34 @@ svg.marks .role-axis-grid line { stroke: var(--grade); }
 .trilho i { position: absolute; inset: 0 auto 0 0; border-radius: .3rem; background: var(--azul); }
 .trilho u { position: absolute; top: -.2rem; bottom: -.2rem; width: 2px; background: var(--texto); }
 
+/* O calendário rola para o lado dentro do cartão quando as horas não cabem; o dia fica parado. */
+.calendario { overflow-x: auto; }
+.calendario table { border-collapse: separate; border-spacing: 2px; width: 100%; margin: 0; }
+.calendario :is(th, td) { border: 0; padding: .3rem .2rem; font-size: .85rem; text-align: center; }
+.calendario th { font-weight: 400; color: var(--texto-2); font-size: .78rem; white-space: nowrap; }
+.calendario tr > th:first-child {
+  position: sticky; left: 0; background: var(--fundo); text-align: left; padding-right: .6rem;
+  width: 1%; font-variant-numeric: tabular-nums;
+}
+/* O mesmo azul, mais ou menos transparente, serve de escala nos dois temas. */
+.calendario td {
+  background: rgb(37 125 224 / var(--p, 0)); color: var(--texto); border-radius: .3rem;
+  min-width: 2.5rem; font-variant-numeric: tabular-nums;
+}
+.calendario .divisa td { background: none; padding: .35rem 0 .15rem; text-align: left; }
+.divisa span { position: sticky; left: 0; color: var(--texto-2); font-size: .78rem; }
+.calendario .melhor, .marcas .melhor { outline: 2px dashed var(--baixo); outline-offset: -2px; }
+.calendario .escolhido, .marcas .escolhido {
+  outline: 2px solid var(--texto); outline-offset: -2px; font-weight: 700;
+}
+.marcas { margin: .7rem 0 0; font-size: .85rem; color: var(--texto-2); }
+.marcas span { margin-right: 1.2rem; white-space: nowrap; }
+.marcas .deslize { display: none; }
+.marcas i {
+  display: inline-block; width: 1.1rem; height: .8rem; border-radius: .2rem; margin-right: .4rem;
+  vertical-align: -.05rem;
+}
+
 ul.motivos { list-style: none; margin: 0; padding: 0; display: grid; gap: .9rem; }
 ul.motivos li { display: flex; align-items: center; gap: .8rem; margin: 0; padding: 0; }
 ul.motivos i {
@@ -109,4 +137,5 @@ ul.motivos i {
   .rota b { font-size: 2.1rem; }
   .rota .seta { display: block; }
   .arco { display: none; }
+  .marcas .deslize { display: inline; }
 }

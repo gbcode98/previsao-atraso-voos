@@ -80,3 +80,33 @@ def test_estilo_so_usa_cores_que_existem():
     usadas = set(re.findall(r"var\((--[\w-]+)\)", estilo))
     for cores in (CLARO, ESCURO):
         assert usadas <= set(re.findall(r"(--[\w-]+):", variaveis_css(cores)))
+
+
+def _opcoes(horas: int = 2, com_tempo: tuple[bool, ...] = (True, False)) -> pd.DataFrame:
+    linhas = [
+        {
+            "dia": date(2026, 12, 27 + i),
+            "hora": time(6 + h),
+            "risco": 0.05 * (1 + h + i),
+            "com_tempo": c,
+        }
+        for i, c in enumerate(com_tempo)
+        for h in range(horas)
+    ]
+    return pd.DataFrame(linhas)
+
+
+def test_calendario_marca_o_voo_e_o_menor_risco():
+    html = cartoes.calendario(_opcoes(), (date(2026, 12, 28), time(7)), media=0.05)
+    assert "dom. 27/12" in html and "seg. 28/12" in html
+    assert '<td class="melhor" style="--p:0.27">5%</td>' in html
+    # A cor para no triplo da média: daí em diante o texto deixaria de ser legível.
+    assert '<td class="escolhido" style="--p:0.80">15%</td>' in html
+    assert html.count("Daqui em diante") == 1
+    assert "o voo escolhido" in html and "deslize" not in html
+
+
+def test_calendario_sem_o_voo_e_com_muitas_horas():
+    html = cartoes.calendario(_opcoes(12, (False, False)), (date(2027, 1, 9), time(7)), 0.05)
+    assert "o voo escolhido" not in html and "Daqui em diante" not in html
+    assert "deslize para ver todas as horas" in html
