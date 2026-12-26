@@ -18,12 +18,10 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel, Field, NaiveDatetime
 
 from voos import config, fontes
-from voos.previsao import NOMES_EMPRESAS, Previsor, hoje
+from voos.previsao import DIAS_A_FRENTE, NOMES_EMPRESAS, Previsor, hoje
 
 registro = logging.getLogger("voos.api")
 
-# Até onde faz sentido prever: a malha das empresas muda, e o histórico envelhece.
-DIAS_A_FRENTE = 180
 SEGUNDOS_DE_CACHE = 3600
 
 Sigla = Annotated[str, Field(pattern=r"^[A-Z]{3}$", description="Sigla ICAO da empresa")]

@@ -96,12 +96,40 @@ def test_painel_nao_fica_esperando_o_limite_do_open_meteo(rede):
     assert len(pedidos) == 1
 
 
+HORAS = {"time": ["2026-12-25T00:00"], **{v: [1.0] for v in config.VARIAVEIS_CLIMA}}
+
+
+@pytest.mark.parametrize(
+    "falha",
+    [httpx.ConnectTimeout("lento"), httpx.Response(502), httpx.Response(200, text="<html>")],
+    ids=["conexão", "servidor", "resposta que não é JSON"],
+)
+def test_uma_falha_do_open_meteo_nao_perde_o_tempo(rede, falha):
+    respostas = iter([falha, httpx.Response(200, json={"hourly": HORAS})])
+
+    def responder(_):
+        resposta = next(respostas)
+        if isinstance(resposta, Exception):
+            raise resposta
+        return resposta
+
+    rede(responder)
+    assert len(fontes.previsao_do_tempo(-27.6, -48.5, date(2026, 12, 25))) == 1
+
+
+@pytest.mark.parametrize("corpo", ["<html>", "{}", "[]", '{"hourly": '])
+def test_resposta_sem_os_dados_e_falha_do_servico(rede, corpo):
+    """O painel e a API sabem responder sem o tempo, mas só se o erro for este."""
+    rede(lambda _: httpx.Response(200, text=corpo))
+    with pytest.raises(RuntimeError, match="não respondeu"):
+        fontes.previsao_do_tempo(-27.6, -48.5, date(2026, 12, 25))
+
+
 def test_limite_do_open_meteo_espera_e_tenta_de_novo(rede):
-    horas = {"time": ["2026-12-25T00:00"], **{v: [1.0] for v in config.VARIAVEIS_CLIMA}}
-    respostas = iter([httpx.Response(429), httpx.Response(200, json={"hourly": horas})])
+    respostas = iter([httpx.Response(429), httpx.Response(200, json={"hourly": HORAS})])
     rede(lambda _: next(respostas))
     with httpx.Client() as cliente:
-        assert fontes._pedir_clima(cliente, "https://exemplo", {}) == horas
+        assert fontes._pedir_clima(cliente, "https://exemplo", {}) == HORAS
 
 
 def test_clima_estendido_nao_repete_horas(rede, tmp_path, monkeypatch):

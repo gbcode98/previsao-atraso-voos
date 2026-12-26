@@ -1,5 +1,7 @@
 # Meu voo vai atrasar?
 
+[![CI](https://github.com/gbcode98/previsao-atraso-voos/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gbcode98/previsao-atraso-voos/actions/workflows/ci.yml)
+
 Modelo de machine learning que estima, cerca de um dia antes, a chance de um voo doméstico no
 Brasil sair com **mais de 30 minutos de atraso** e, se atrasar, a de passar de 1 e de 2 horas. Usa
 2,2 milhões de voos da ANAC e a previsão do tempo do Open-Meteo. Tudo é gratuito, sem chave e sem
@@ -21,11 +23,14 @@ Teste com 393 mil voos de maio a outubro de 2026, que o modelo não viu:
 | Regressão logística | 0,654 | 17,4% |
 | **LightGBM (modelo final)** | **0,680** | **19,8%** |
 
+ROC AUC é a chance de o modelo dar um risco maior ao voo que atrasou do que ao que não atrasou, num par
+sorteado: 0,5 é acaso, e 1, acerto total.
+
 - O ganho de ROC AUC sobre a consulta ao histórico fica entre 0,029 e 0,057 (intervalo de 95%, com
   sorteio por dia) e aparece nos seis meses. Olhando mais para trás, porém, há meses em que ele
   perde: veja [Monitoramento](#monitoramento).
-- As probabilidades são confiáveis: no décimo de maior risco, a previsão média foi 18,6% e
-  atrasaram 19,8%.
+- As probabilidades ficam perto do que acontece, um pouco abaixo: no décimo de maior risco, a previsão
+  média foi 18,6% e atrasaram 19,8%.
 - **É um modelo útil, não uma bola de cristal.** Ele separa voos de risco baixo e alto, mas mesmo
   entre os de maior risco cerca de quatro em cada cinco não atrasam. Boa parte dos atrasos
   nasce no próprio dia (manutenção, tripulação, avião que chegou tarde) e ninguém sabe na véspera.
@@ -102,8 +107,8 @@ e o mês do ano. O resultado nos meses de teste, que não participaram da escolh
 
 O ganho fica entre 0,002 e 0,009 (IC de 95%). Aparece nos seis meses, mas em agosto é quase zero.
 
-Na validação, três ideias não trouxeram ganho a mais e ficaram de fora: treinar também com 2022 e 2023, usar
-o tempo nas bases de cada empresa e dar mais peso aos meses recentes.
+Na validação, três ideias não trouxeram ganho a mais e ficaram de fora: treinar também com 2022 e
+2023, usar o tempo nas bases de cada empresa e dar mais peso aos meses recentes.
 
 ### Os cinco voos que ensinaram a coisa errada
 
@@ -137,10 +142,10 @@ voos painel
 ```
 
 O modelo treinado está no repositório, então o painel abre sem baixar os dados. Pelo terminal
-(siglas da ANAC e hora local da origem):
+(siglas ICAO, as mesmas da ANAC, e hora local da origem):
 
 ```bash
-voos prever GLO SBFL SBGR 2027-01-15T18:30
+voos prever GLO SBFL SBGR 2027-05-14T18:30
 ```
 
 ### Como serviço (API)
@@ -151,22 +156,24 @@ docker run -p 8000:8000 voos-api
 ```
 
 Ou, sem Docker: `pip install -e ".[api]"` e `voos api`. A documentação interativa fica em
-<http://localhost:8000/docs>. Para prever um voo, com a data entre hoje e 180 dias à frente:
+<http://localhost:8000/docs>. Para prever um voo (troque a data por uma entre hoje e 180 dias à frente):
 
 ```bash
 curl -X POST http://localhost:8000/previsoes -H "Content-Type: application/json" \
-  -d '{"empresa": "GLO", "origem": "SBFL", "destino": "SBGR", "partida": "2027-01-15T18:30:00"}'
+  -d '{"empresa": "GLO", "origem": "SBFL", "destino": "SBGR", "partida": "2027-05-14T18:30:00"}'
 ```
+
+A resposta, com o modelo de outubro de 2026:
 
 ```json
 {
-  "risco": 0.0917,
+  "risco": 0.0888,
   "se_atrasar": {"mais_de_1h": 0.3875, "mais_de_2h": 0.1175},
   "media_recente": 0.0788,
   "usou_previsao_do_tempo": false,
   "motivos": [
-    {"grupo": "Horário", "fator": 1.306},
-    {"grupo": "Aeroportos", "fator": 1.184},
+    {"grupo": "Horário", "fator": 1.28},
+    {"grupo": "Aeroportos", "fator": 1.201},
     "..."
   ],
   "dados_ate": "2026-10"
@@ -267,7 +274,6 @@ de seis meses não mostrava:
   15,6%. A primeira versão previa 8,3%.
 - **O mês do ano ajuda, mas cobra um preço.** Com só um ou dois anos de cada mês no treino, ele
   exagerou em novembro de 2025: previu 10,1% porque o de 2024 tinha sido ruim, e houve 7,3%.
-
 - **O tamanho do atraso é mais estável.** Os dois modelos ganham de dizer sempre a média nos 19 meses.
 
 O vento e o mês do ano foram escolhidos olhando os meses até abril de 2026, e o limite de 1,4, todos
@@ -289,6 +295,7 @@ os 19. A prova deles são os próximos meses.
 - Os 40 maiores aeroportos têm previsão do tempo; nos demais, o modelo usa só o resto.
 - O modelo foi treinado com a previsão de um dia antes. Para datas mais distantes a previsão do
   tempo erra mais, e o risco também. Depois de 14 dias, ele não usa o tempo.
+- O painel e a API vão até 180 dias à frente: depois disso, as rotas e o histórico já mudaram demais.
 - O tamanho do atraso é uma chance entre os voos que atrasam, não uma previsão de minutos.
 - Em meses fora do padrão o nível geral escapa, como mostra o [monitoramento](#monitoramento).
 - "O que pesou" mostra a conta do modelo, não a causa do atraso.
