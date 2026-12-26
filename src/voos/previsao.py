@@ -19,11 +19,29 @@ from voos.tamanho import Tamanho
 DIAS_COM_PREVISAO = 14
 # Até onde faz sentido prever: a malha das empresas muda, e o histórico envelhece.
 DIAS_A_FRENTE = 180
+# Em relação à média recente. No teste, atrasaram 4% dos voos de risco baixo, 9% dos de risco médio
+# e 18% dos de risco alto.
+RISCO_MEDIO, RISCO_ALTO = 0.8, 1.5
+# Sigla ICAO, a da ANAC, para a IATA, a da passagem. Fonte: OurAirports, domínio público.
+SIGLAS = Path(__file__).with_name("siglas.csv")
 
 
 def hoje() -> date:
     """O dia de hoje em Brasília (UTC-3), mesmo que o servidor esteja em outro fuso."""
     return (datetime.now(UTC) - timedelta(hours=3)).date()
+
+
+def nivel(risco: float, media: float) -> str:
+    """O risco em uma palavra, comparado à média: baixo, médio ou alto."""
+    if risco < RISCO_MEDIO * media:
+        return "baixo"
+    return "médio" if risco < RISCO_ALTO * media else "alto"
+
+
+def sem_o_fator(risco: float, fator: float) -> float:
+    """O risco que o voo teria se um dos motivos pesasse como no voo médio."""
+    chance = risco / (1 - risco) / fator
+    return chance / (1 + chance)
 
 
 NOMES_EMPRESAS = {
@@ -105,6 +123,11 @@ class Previsor:
         self.tamanho = Tamanho.carregar(pasta)
         self.rotas = pd.read_parquet(pasta / "rotas.parquet")
         self.aerodromos = pd.read_parquet(pasta / "aerodromos.parquet").set_index("aeroporto")
+        siglas = pd.read_csv(SIGLAS, index_col="icao")["iata"]
+        # Aeroporto novo, que ainda não está na lista, aparece com a sigla da ANAC.
+        self.aerodromos["iata"] = siglas.reindex(self.aerodromos.index).fillna(
+            self.aerodromos.index.to_series()
+        )
         self.pasta = pasta
         historico = pd.read_parquet(pasta / "historico.parquet")
         self.mes_ref = historico["mes_ref"].iloc[0]
