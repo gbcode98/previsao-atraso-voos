@@ -10,11 +10,16 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from voos import config, fontes, monitoramento
-from voos.painel import cartoes, graficos
-from voos.painel.cartoes import porcento
-from voos.painel.cores import CLARO, ESCURO, Cores, variaveis_css
-from voos.previsao import (
+from voos.painel import recarga
+
+# Antes dos outros módulos do projeto, para eles virem dos arquivos atuais.
+recarga.conferir()
+
+from voos import config, fontes, monitoramento  # noqa: E402
+from voos.painel import cartoes, graficos  # noqa: E402
+from voos.painel.cartoes import porcento  # noqa: E402
+from voos.painel.cores import CLARO, ESCURO, Cores, variaveis_css  # noqa: E402
+from voos.previsao import (  # noqa: E402
     DIAS_A_FRENTE,
     DIAS_COM_PREVISAO,
     DIAS_DO_CALENDARIO,

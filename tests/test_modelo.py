@@ -22,6 +22,7 @@ from voos import (
     monitoramento,
     previsao,
 )
+from voos.painel import recarga
 from voos.previsao import DIAS_COM_PREVISAO, GRUPOS, SEM_TEMPO, Previsor, hoje
 
 
@@ -249,6 +250,8 @@ def abrir_painel(treinado, monkeypatch):
             return previsao_sintetica(*pedido)
 
         monkeypatch.setattr(fontes, "previsao_do_tempo", previsao)
+        # Senão o painel leria os módulos de novo, sem a troca da linha acima.
+        monkeypatch.setattr(recarga, "_na_memoria", recarga.assinatura())
         st.cache_data.clear()
         caminho = config.Path(cli.__file__).parent / "painel" / "app.py"
         app = AppTest.from_file(str(caminho), default_timeout=60)
