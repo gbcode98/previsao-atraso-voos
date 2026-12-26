@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from voos import api as modulo
 from voos import avaliacao, cli, config, fontes, monitoramento
-from voos.previsao import GRUPOS, Previsor, hoje
+from voos.previsao import GRUPOS, SEM_TEMPO, Previsor, hoje
 
 
 @pytest.fixture(scope="module")
@@ -69,7 +69,8 @@ def test_previsao_e_a_mesma_do_codigo(cliente, modelos):
     direto = Previsor(modelos).prever("GLO", "SBGR", "SBFL", [partida])["risco"].iloc[0]
     assert corpo["risco"] == pytest.approx(direto, abs=1e-4)
     assert corpo["usou_previsao_do_tempo"] is False
-    assert {m["grupo"] for m in corpo["motivos"]} == set(GRUPOS)
+    grupos = {m["grupo"] for m in corpo["motivos"]}
+    assert grupos == {g for g in GRUPOS if not g.startswith("Tempo")} | {SEM_TEMPO}
     pesos = [max(m["fator"], 1 / m["fator"]) for m in corpo["motivos"]]
     assert pesos == sorted(pesos, reverse=True)
 

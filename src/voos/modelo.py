@@ -1,6 +1,7 @@
 """O modelo (LightGBM) e as duas referências que ele precisa superar."""
 
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -13,18 +14,23 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
-from voos.atributos import ATRIBUTOS, CATEGORICOS
+from voos.atributos import ATRIBUTOS, CATEGORICOS, CLIMA
 
 FIXOS = {
     "objective": "binary",
     "metric": "binary_logloss",
-    "num_threads": 5,
+    # O resultado é o mesmo com qualquer número de núcleos.
+    "num_threads": min(10, os.cpu_count() or 1),
     "seed": 42,
     "deterministic": True,
     "force_row_wise": True,
     "verbosity": -1,
     "bagging_freq": 1,
 }
+
+# Parte dos voos do treino que fica sem o tempo, para o modelo saber responder sem ele. É o que
+# acontece com quem consulta um voo distante.
+PARTE_SEM_TEMPO = 0.1
 
 
 @dataclass
@@ -77,19 +83,33 @@ def codificar(
     return pd.DataFrame(pronto, index=voos.index)
 
 
+def apagar_tempo(voos: pd.DataFrame, parte: float = 1) -> pd.DataFrame:
+    """Os mesmos voos, com `parte` deles, sorteada, sem nada da previsão do tempo.
+
+    O sorteio é sempre o mesmo para o mesmo número de voos.
+    """
+    sem = np.random.default_rng(42).random(len(voos)) < parte
+    return voos.assign(**{c: voos[c].mask(sem) for c in CLIMA if c in voos.columns})
+
+
 def treinar(
     voos: pd.DataFrame,
     parametros: dict,
     arvores: int,
     colunas: list[str] | None = None,
     validacao: pd.DataFrame | None = None,
+    alvo: str = "atrasou",
 ) -> Modelo:
-    """Treina com `arvores` árvores ou, se houver `validacao`, para quando ela deixa de melhorar."""
+    """Treina com `arvores` árvores ou, se houver `validacao`, para quando ela deixa de melhorar.
+
+    `alvo` é a coluna com 0 ou 1 que o modelo aprende a prever. Treine um modelo por vez: o LightGBM
+    já usa vários núcleos, e treinar enquanto outra parte do programa prevê pode derrubá-lo.
+    """
     colunas = colunas or ATRIBUTOS
     categorias = {c: sorted(voos[c].unique()) for c in CATEGORICOS if c in colunas}
     conjunto = lgb.Dataset(
-        codificar(voos, categorias, colunas),
-        voos["atrasou"].to_numpy(),
+        codificar(apagar_tempo(voos, PARTE_SEM_TEMPO), categorias, colunas),
+        voos[alvo].to_numpy(),
         categorical_feature=list(categorias),
     )
     extras = {}
@@ -97,7 +117,7 @@ def treinar(
         extras = {
             "valid_sets": [
                 conjunto.create_valid(
-                    codificar(validacao, categorias, colunas), validacao["atrasou"].to_numpy()
+                    codificar(validacao, categorias, colunas), validacao[alvo].to_numpy()
                 )
             ],
             "callbacks": [lgb.early_stopping(50, verbose=False)],
@@ -111,7 +131,9 @@ def referencia_historica(voos: pd.DataFrame) -> np.ndarray:
     return (voos["taxa_rota_empresa_faixa"] * voos["taxa_geral"]).clip(0.001, 0.999).to_numpy()
 
 
-def referencia_logistica(treino: pd.DataFrame, voos: pd.DataFrame) -> np.ndarray:
+def referencia_logistica(
+    treino: pd.DataFrame, voos: pd.DataFrame, alvo: str = "atrasou"
+) -> np.ndarray:
     """Regressão logística com os mesmos atributos, para saber se as árvores se pagam."""
     numericos = [c for c in ATRIBUTOS if c not in CATEGORICOS]
     amostra = treino.sample(min(len(treino), 400_000), random_state=42)
@@ -122,5 +144,5 @@ def referencia_logistica(treino: pd.DataFrame, voos: pd.DataFrame) -> np.ndarray
         ),
         LogisticRegression(max_iter=300),
     )
-    modelo.fit(amostra, amostra["atrasou"])
+    modelo.fit(amostra, amostra[alvo])
     return modelo.predict_proba(voos)[:, 1]

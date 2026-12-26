@@ -56,6 +56,8 @@ GRUPOS = {
     "Tempo no destino": [c for c in atributos.CLIMA if c.endswith("_destino")],
     "Tempo em São Paulo": [c for c in atributos.CLIMA if c.endswith("_sp")],
 }
+# Toma o lugar dos três grupos do tempo quando não há previsão nenhuma.
+SEM_TEMPO = "Falta da previsão do tempo"
 
 
 def salvar_estado(voos: Path, pasta: Path, ate: str | None = None) -> str:
@@ -192,5 +194,9 @@ class Previsor:
     def motivos(self, voos: pd.DataFrame) -> pd.DataFrame:
         """Quanto cada grupo multiplica a chance de atraso (1 = não muda nada)."""
         contribuicoes = self.modelo.contribuicoes(voos)
-        somas = pd.DataFrame({g: contribuicoes[c].sum(axis=1) for g, c in GRUPOS.items()})
+        grupos = GRUPOS
+        if voos[atributos.CLIMA].isna().all(axis=None):
+            grupos = {g: c for g, c in GRUPOS.items() if not g.startswith("Tempo")}
+            grupos[SEM_TEMPO] = atributos.CLIMA
+        somas = pd.DataFrame({g: contribuicoes[c].sum(axis=1) for g, c in grupos.items()})
         return np.exp(somas)

@@ -4,7 +4,7 @@ import httpx
 import pandas as pd
 import pytest
 
-from voos import config, fontes
+from voos import cli, config, fontes
 
 
 @pytest.fixture
@@ -124,3 +124,16 @@ def test_clima_estendido_nao_repete_horas(rede, tmp_path, monkeypatch):
     clima = pd.read_parquet(tmp_path)
     assert not clima["hora_utc"].duplicated().any()
     assert len(clima) == (date(2024, 6, 30) - fontes.INICIO_CLIMA).days * 24 + 24
+
+
+def test_download_do_tempo_cobre_a_ultima_noite_do_mes(tmp_path, monkeypatch):
+    """Às 21h do último dia em Brasília já é o dia seguinte em UTC."""
+    monkeypatch.setattr(config, "BRUTO_VRA", tmp_path)
+    (tmp_path / "VRA_2026_10.csv").touch()
+    pedidos = []
+    for nome in ("baixar_aerodromos", "baixar_vra"):
+        monkeypatch.setattr(fontes, nome, lambda *_: None)
+    monkeypatch.setattr(cli, "_limpar", lambda: None)
+    monkeypatch.setattr(fontes, "baixar_clima", pedidos.append)
+    cli.main(["baixar", "--ate", "2026-10"])
+    assert pedidos == [date(2026, 11, 1)]

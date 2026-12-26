@@ -13,7 +13,7 @@ from sklearn.metrics import average_precision_score, log_loss, roc_auc_score
 
 from voos import config
 from voos.atributos import ATRIBUTOS, CLIMA, HISTORICO, RECENTES
-from voos.modelo import referencia_historica, referencia_logistica, treinar
+from voos.modelo import apagar_tempo, referencia_historica, referencia_logistica, treinar
 
 FIM_TREINO_AJUSTE = "2025-11"
 VALIDACAO = ("2026-01", "2026-04")
@@ -90,8 +90,7 @@ def ajustar(voos: pd.DataFrame) -> dict:
     """Compara `OPCOES` na validação. O teste não é olhado aqui."""
     treino, validacao = recorte(voos, None, FIM_TREINO_AJUSTE), recorte(voos, *VALIDACAO)
 
-    def uma(item: tuple[str, dict]) -> dict:
-        nome, opcao = item
+    def uma(nome: str, opcao: dict) -> dict:
         modelo = treinar(treino, {**COMUNS, **opcao}, 1500, validacao=validacao)
         valores = metricas(validacao["atrasou"].to_numpy(), modelo.prever(validacao))
         print(f"{nome}: {modelo.booster.best_iteration} árvores, {valores}", flush=True)
@@ -102,8 +101,7 @@ def ajustar(voos: pd.DataFrame) -> dict:
             **valores,
         }
 
-    with ThreadPoolExecutor(2) as fila:
-        resultados = list(fila.map(uma, OPCOES.items()))
+    resultados = [uma(nome, opcao) for nome, opcao in OPCOES.items()]
     melhor = min(resultados, key=lambda r: r["log_loss"])
     return {"escolhido": melhor, "opcoes": resultados}
 
@@ -132,12 +130,14 @@ def testar(voos: pd.DataFrame, parametros: dict, arvores: int) -> pd.DataFrame:
         saida["historico"] = referencia_historica(alvo)
         saida["logistica"] = referencia_logistica(treino, alvo)
         for nome, lista in colunas.items():
-            saida[nome] = treinar(treino, parametros, arvores, lista).prever(alvo)
+            treinado = treinar(treino, parametros, arvores, lista)
+            saida[nome] = treinado.prever(alvo)
+            if nome == "modelo":
+                saida["voo_distante"] = treinado.prever(apagar_tempo(alvo))
         print(f"teste {mes}: ok", flush=True)
         return saida
 
-    with ThreadPoolExecutor(2) as fila:
-        partes = list(fila.map(um_mes, pd.period_range(*TESTE, freq="M")))
+    partes = [um_mes(mes) for mes in pd.period_range(*TESTE, freq="M")]
     return pd.concat(partes, ignore_index=True)
 
 
@@ -164,6 +164,8 @@ def resumir(previsoes: pd.DataFrame) -> dict:
         "periodo": list(TESTE),
         "voos": len(previsoes),
         "geral": {n: metricas(real, previsoes[n].to_numpy()) for n in nomes},
+        # O mesmo modelo quando a data está longe demais para haver previsão do tempo.
+        "voo_distante": metricas(real, previsoes["voo_distante"].to_numpy()),
         "por_mes": por_mes,
         "ganho_roc_auc_ic95": intervalos_da_diferenca(previsoes, "modelo", outros),
         "calibracao": calibracao.to_dict("records"),

@@ -48,7 +48,8 @@ def baixar(args: argparse.Namespace) -> None:
     # O clima precisa saber quais são os maiores aeroportos, e isso sai dos voos limpos.
     _limpar()
     ultimo = max(config.BRUTO_VRA.glob("VRA_*.csv")).stem.removeprefix("VRA_").replace("_", "-")
-    fontes.baixar_clima(pd.Period(ultimo, "M").end_time.date())
+    # Com o dia seguinte: a última noite do mês em Brasília já é o outro dia em UTC.
+    fontes.baixar_clima(pd.Period(ultimo, "M").end_time.date() + timedelta(days=1))
 
 
 def preparar(args: argparse.Namespace) -> None:

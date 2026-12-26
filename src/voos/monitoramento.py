@@ -5,8 +5,6 @@ reconstruídos do mesmo jeito (`reconstruir`); os seguintes são medidos no retr
 que estava publicado.
 """
 
-from concurrent.futures import ThreadPoolExecutor
-
 import numpy as np
 import pandas as pd
 
@@ -73,8 +71,7 @@ def reconstruir(voos: pd.DataFrame, parametros: dict, arvores: int) -> list[dict
         return registro
 
     periodo = pd.period_range(PRIMEIRO_MES, str(voos["mes"].max())[:7], freq="M")
-    with ThreadPoolExecutor(2) as fila:
-        return list(fila.map(um_mes, periodo))
+    return [um_mes(mes) for mes in periodo]
 
 
 def atualizar(registros: list[dict], novos: list[dict]) -> list[dict]:
