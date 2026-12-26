@@ -20,7 +20,7 @@ from voos import (
     retreino,
     tamanho,
 )
-from voos.previsao import NOMES_EMPRESAS, Previsor, salvar_estado
+from voos.previsao import DIAS_COM_PREVISAO, NOMES_EMPRESAS, Previsor, salvar_estado
 
 
 def _gravar_json(caminho: Path, conteudo: dict) -> None:
@@ -167,11 +167,30 @@ def retreinar(args: argparse.Namespace) -> None:
     print(texto)
 
 
+def _partida(texto: str) -> datetime:
+    try:
+        partida = datetime.fromisoformat(texto)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"use AAAA-MM-DDTHH:MM, e não {texto!r}") from None
+    if partida.tzinfo:
+        raise argparse.ArgumentTypeError("use a hora local da origem, sem fuso")
+    return partida
+
+
 def prever(args: argparse.Namespace) -> None:
     previsor = Previsor()
-    clima = None
+    if not previsor.voa(args.empresa, args.origem, args.destino):
+        sys.exit(
+            f"{args.empresa} não tem voos regulares recentes de {args.origem} a {args.destino}. "
+            "Use as siglas ICAO, como em: voos prever GLO SBFL SBGR 2027-05-14T18:30"
+        )
+    clima, sem_clima = None, "ela foi desligada."
     if not args.sem_clima:
-        clima = previsor.buscar_clima(args.origem, args.destino, args.partida.date())
+        sem_clima = f"ela só vai de hoje até {DIAS_COM_PREVISAO} dias à frente."
+        try:
+            clima = previsor.buscar_clima(args.origem, args.destino, args.partida.date())
+        except RuntimeError:
+            sem_clima = "o Open-Meteo não respondeu."
     voo = previsor.prever(args.empresa, args.origem, args.destino, [args.partida], clima=clima)
     risco = voo["risco"].iloc[0]
     empresa = NOMES_EMPRESAS.get(args.empresa, args.empresa)
@@ -181,7 +200,7 @@ def prever(args: argparse.Namespace) -> None:
     print(f"Se atrasar, chance de passar de 1 hora: {uma:.0%}; de 2 horas: {duas:.0%}")
     print(f"Média recente dos voos domésticos: {previsor.taxa_geral:.0%}")
     if clima is None:
-        print("Sem previsão do tempo: o voo está longe demais ou ela foi desligada.")
+        print(f"Sem previsão do tempo: {sem_clima}")
 
 
 def painel(args: argparse.Namespace) -> None:
@@ -226,10 +245,10 @@ def main(argumentos: list[str] | None = None) -> None:
     p.add_argument("--porta", type=int, default=8000)
     p.set_defaults(funcao=api)
     p = comandos.add_parser("prever", help="risco de um voo, com o modelo salvo")
-    p.add_argument("empresa", help="sigla da empresa: AZU, GLO, TAM...")
-    p.add_argument("origem", help="sigla do aeroporto: SBFL, SBSP...")
-    p.add_argument("destino")
-    p.add_argument("partida", type=datetime.fromisoformat, help="hora local, AAAA-MM-DDTHH:MM")
+    p.add_argument("empresa", type=str.upper, help="sigla da empresa: AZU, GLO, TAM...")
+    p.add_argument("origem", type=str.upper, help="sigla do aeroporto: SBFL, SBSP...")
+    p.add_argument("destino", type=str.upper)
+    p.add_argument("partida", type=_partida, help="hora local, AAAA-MM-DDTHH:MM")
     p.add_argument("--sem-clima", action="store_true", help="não consulta a previsão do tempo")
     p.set_defaults(funcao=prever)
     args = analisador.parse_args(argumentos)
