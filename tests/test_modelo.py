@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import streamlit as st
-from conftest import clima_sintetico
+from conftest import clima_sintetico, previsao_sintetica
 from streamlit.testing.v1 import AppTest
 
 from voos import atributos, avaliacao, cli, config, fontes, modelo, monitoramento, previsao
@@ -197,12 +197,10 @@ def abrir_painel(treinado, monkeypatch):
     """Abre o painel, com ou sem previsão do tempo, no voo do endereço dado."""
 
     def abrir(com_rede: bool = True, **link: str) -> AppTest:
-        def previsao(lat, lon, dia):
+        def previsao(*pedido):
             if not com_rede:
                 raise RuntimeError("fora do ar")
-            inicio = pd.Timestamp(dia) - pd.Timedelta(days=1)
-            clima = clima_sintetico(str(inicio), str(inicio + pd.Timedelta(days=3)))
-            return clima.query("aeroporto == 'SBGR'").drop(columns="aeroporto")
+            return previsao_sintetica(*pedido)
 
         monkeypatch.setattr(fontes, "previsao_do_tempo", previsao)
         st.cache_data.clear()

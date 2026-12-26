@@ -47,10 +47,9 @@ def previsor() -> Previsor:
     return Previsor()
 
 
-# Por aeroporto, e não por rota: os de São Paulo entram em todas as consultas.
-@st.cache_data(ttl=3600, max_entries=500, show_spinner="Consultando a previsão do tempo...")
-def clima_do_aeroporto(lat: float, lon: float, dia: date) -> pd.DataFrame:
-    return fontes.previsao_do_tempo(lat, lon, dia)
+@st.cache_data(ttl=3600, max_entries=200, show_spinner="Consultando a previsão do tempo...")
+def clima_da_rota(locais: fontes.Locais, inicio: date, fim: date) -> pd.DataFrame:
+    return fontes.previsao_do_tempo(locais, inicio, fim)
 
 
 def ler_link() -> None:
@@ -128,7 +127,7 @@ def meu_voo() -> None:
 
     aviso = None
     try:
-        tempo = p.buscar_clima(origem, destino, dia, obter=clima_do_aeroporto)
+        tempo = p.buscar_clima(origem, destino, dia, obter=clima_da_rota)
         if tempo is None:
             aviso = (
                 f"Sem previsão do tempo para esta data (ela só alcança {DIAS_COM_PREVISAO} dias). "

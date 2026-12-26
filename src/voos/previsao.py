@@ -115,23 +115,28 @@ class Previsor:
         origem: str,
         destino: str,
         dia: date,
-        obter: Callable[[float, float, date], pd.DataFrame] | None = None,
+        obter: Callable[[fontes.Locais, date, date], pd.DataFrame] | None = None,
     ) -> pd.DataFrame | None:
         """Previsão atual da origem, do destino e de São Paulo; None se o dia estiver longe.
 
-        `obter` troca a consulta direta por outra (o painel passa uma com cache).
+        Vêm todos os dias da previsão, e não só o do voo: com cache, trocar a data não consulta de
+        novo. `obter` troca a consulta direta por outra (o painel e a API passam uma com cache).
         """
         obter = obter or fontes.previsao_do_tempo
         if not 0 <= (dia - hoje()).days <= DIAS_COM_PREVISAO:
             return None
-        partes = []
-        for sigla in sorted({origem, destino, *config.AEROPORTOS_SP}):
-            local = self.aerodromos.loc[sigla]
-            # No treino, os aeroportos menores não têm clima; aqui precisa ser igual.
-            if local["com_clima"]:
-                tabela = obter(float(local["lat"]), float(local["lon"]), dia)
-                partes.append(tabela.assign(aeroporto=sigla))
-        return pd.concat(partes, ignore_index=True)
+        siglas = sorted({origem, destino, *config.AEROPORTOS_SP})
+        # No treino, os aeroportos menores não têm clima; aqui precisa ser igual.
+        locais = tuple(
+            (a.Index, float(a.lat), float(a.lon))
+            for a in self.aerodromos.loc[siglas].itertuples()
+            if a.com_clima
+        )
+        # Um dia de folga de cada lado: a conta olha as 24 horas anteriores ao voo, e ele pode
+        # chegar no dia seguinte.
+        return obter(
+            locais, hoje() - timedelta(days=1), hoje() + timedelta(days=DIAS_COM_PREVISAO + 1)
+        )
 
     def voa(self, empresa: str, origem: str, destino: str) -> bool:
         """A empresa tem voos regulares recentes nesta rota?"""

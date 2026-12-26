@@ -31,6 +31,9 @@ DIAS_POR_PEDIDO = 90
 # Limite gratuito: 600 chamadas por minuto, e cada 14 dias de dados contam como uma chamada.
 CHAMADAS_POR_MINUTO = 500
 
+# Sigla, latitude e longitude de cada lugar.
+Locais = tuple[tuple[str, float, float], ...]
+
 
 def meses(inicio: str, fim: str) -> list[str]:
     """Meses entre `inicio` e `fim` (AAAA-MM), com os dois incluídos."""
@@ -119,9 +122,17 @@ def _periodos(inicio: date, fim: date) -> Iterable[tuple[date, date]]:
 
 
 def _pedir_clima(
-    cliente: httpx.Client, url: str, parametros: dict, tentativas: int = 5, com_pressa: bool = False
-) -> dict:
-    """Repete o pedido que falha, ou que volta sem os dados. `com_pressa` não espera nada."""
+    cliente: httpx.Client,
+    url: str,
+    parametros: dict,
+    locais: int = 1,
+    tentativas: int = 5,
+    com_pressa: bool = False,
+) -> list[dict]:
+    """As horas de cada local, na ordem do pedido.
+
+    Repete o pedido que falha, ou que volta sem os dados. `com_pressa` não espera nada.
+    """
     erro = None
     for tentativa in range(tentativas):
         espera = 3 * 2**tentativa
@@ -132,7 +143,12 @@ def _pedir_clima(
                     break
                 espera = 60
             resposta.raise_for_status()
-            return resposta.json()["hourly"]
+            corpo = resposta.json()
+            # Com um lugar só, vem um objeto; com vários, uma lista.
+            horas = [local["hourly"] for local in (corpo if isinstance(corpo, list) else [corpo])]
+            if len(horas) != locais:
+                raise ValueError(f"esperava {locais} lugares e vieram {len(horas)}")
+            return horas
         # Às vezes uma página de erro chega com código 200: não é JSON ou não tem as horas.
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as falha:
             erro = falha
@@ -152,7 +168,7 @@ def baixar_clima(fim: date, inicio: date = INICIO_CLIMA) -> None:
                 if destino.exists():
                     continue
                 comeco = time.monotonic()
-                horas = _pedir_clima(
+                [horas] = _pedir_clima(
                     cliente,
                     URL_PREVISAO_PASSADA,
                     {
@@ -180,27 +196,33 @@ def baixar_clima(fim: date, inicio: date = INICIO_CLIMA) -> None:
             print(f"clima {a.aeroporto}: ok", flush=True)
 
 
-def previsao_do_tempo(lat: float, lon: float, dia: date) -> pd.DataFrame:
-    """Previsão atual para a véspera, o dia e o dia seguinte (horas em UTC).
+def previsao_do_tempo(locais: Locais, inicio: date, fim: date) -> pd.DataFrame:
+    """Previsão atual de todos os `locais`, de `inicio` a `fim`, num pedido só (horas em UTC).
 
     Tentativas curtas: há alguém esperando a página, e o painel sabe responder sem o tempo. A
     resposta normal leva 1 ou 2 segundos; conexão que passa disso travou, e o melhor é abrir outra.
     """
+    siglas, latitudes, longitudes = zip(*locais, strict=True)
     with httpx.Client(timeout=httpx.Timeout(4, connect=2.5)) as cliente:
-        horas = _pedir_clima(
+        respostas = _pedir_clima(
             cliente,
             URL_PREVISAO,
             {
-                "latitude": lat,
-                "longitude": lon,
+                "latitude": ",".join(map(str, latitudes)),
+                "longitude": ",".join(map(str, longitudes)),
                 "hourly": ",".join(config.VARIAVEIS_CLIMA),
-                "start_date": str(dia - timedelta(days=1)),
-                "end_date": str(dia + timedelta(days=1)),
+                "start_date": str(inicio),
+                "end_date": str(fim),
                 "timezone": "UTC",
             },
+            locais=len(siglas),
             tentativas=3,
             com_pressa=True,
         )
-    tabela = pd.DataFrame(horas)
+    partes = [
+        pd.DataFrame(horas).assign(aeroporto=sigla)
+        for sigla, horas in zip(siglas, respostas, strict=True)
+    ]
+    tabela = pd.concat(partes, ignore_index=True)
     tabela["hora_utc"] = pd.to_datetime(tabela.pop("time"))
     return tabela

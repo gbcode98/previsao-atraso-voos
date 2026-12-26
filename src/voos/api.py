@@ -88,13 +88,13 @@ class Saude(BaseModel):
 
 
 @lru_cache(maxsize=500)
-def _clima_guardado(lat: float, lon: float, dia: date, periodo: int) -> pd.DataFrame:
+def _clima_guardado(locais: fontes.Locais, inicio: date, fim: date, periodo: int) -> pd.DataFrame:
     """`periodo` muda a cada hora e aposenta a consulta antiga."""
-    return fontes.previsao_do_tempo(lat, lon, dia)
+    return fontes.previsao_do_tempo(locais, inicio, fim)
 
 
-def _obter_clima(lat: float, lon: float, dia: date) -> pd.DataFrame:
-    return _clima_guardado(lat, lon, dia, int(time.time() // SEGUNDOS_DE_CACHE))
+def _obter_clima(locais: fontes.Locais, inicio: date, fim: date) -> pd.DataFrame:
+    return _clima_guardado(locais, inicio, fim, int(time.time() // SEGUNDOS_DE_CACHE))
 
 
 @asynccontextmanager
