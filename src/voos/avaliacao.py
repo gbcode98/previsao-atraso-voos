@@ -11,9 +11,9 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import average_precision_score, log_loss, roc_auc_score
 
-from voos import config
+from voos import config, tamanho
 from voos.atributos import ATRIBUTOS, CLIMA, HISTORICO, RECENTES
-from voos.modelo import referencia_historica, referencia_logistica, treinar
+from voos.modelo import apagar_tempo, referencia_historica, referencia_logistica, treinar
 
 FIM_TREINO_AJUSTE = "2025-11"
 VALIDACAO = ("2026-01", "2026-04")
@@ -86,12 +86,36 @@ def intervalos_da_diferenca(
     return {nome: [float(x) for x in limites[:, i]] for i, nome in enumerate(outros)}
 
 
+def _perda(real: np.ndarray, previsto: np.ndarray) -> np.ndarray:
+    previsto = np.clip(previsto, 1e-6, 1 - 1e-6)
+    return -(real * np.log(previsto) + (1 - real) * np.log(1 - previsto))
+
+
+def intervalo_do_log_loss(
+    partidas: pd.Series, real: np.ndarray, um: np.ndarray, outro: np.ndarray
+) -> list[float]:
+    """Intervalo de 95% do log loss de `um` menos o de `outro`, também com sorteio por dia."""
+    por_dia = (
+        pd.DataFrame(
+            {
+                "dia": partidas.dt.date.to_numpy(),
+                "diferenca": _perda(real, um) - _perda(real, outro),
+            }
+        )
+        .groupby("dia")["diferenca"]
+        .agg(["sum", "size"])
+        .to_numpy()
+    )
+    sorteios = np.random.default_rng(42).integers(0, len(por_dia), (2000, len(por_dia)))
+    somas = por_dia[sorteios].sum(axis=1)
+    return [float(x) for x in np.quantile(somas[:, 0] / somas[:, 1], [0.025, 0.975])]
+
+
 def ajustar(voos: pd.DataFrame) -> dict:
     """Compara `OPCOES` na validação. O teste não é olhado aqui."""
     treino, validacao = recorte(voos, None, FIM_TREINO_AJUSTE), recorte(voos, *VALIDACAO)
 
-    def uma(item: tuple[str, dict]) -> dict:
-        nome, opcao = item
+    def uma(nome: str, opcao: dict) -> dict:
         modelo = treinar(treino, {**COMUNS, **opcao}, 1500, validacao=validacao)
         valores = metricas(validacao["atrasou"].to_numpy(), modelo.prever(validacao))
         print(f"{nome}: {modelo.booster.best_iteration} árvores, {valores}", flush=True)
@@ -102,8 +126,7 @@ def ajustar(voos: pd.DataFrame) -> dict:
             **valores,
         }
 
-    with ThreadPoolExecutor(2) as fila:
-        resultados = list(fila.map(uma, OPCOES.items()))
+    resultados = [uma(nome, opcao) for nome, opcao in OPCOES.items()]
     melhor = min(resultados, key=lambda r: r["log_loss"])
     return {"escolhido": melhor, "opcoes": resultados}
 
@@ -127,18 +150,70 @@ def testar(voos: pd.DataFrame, parametros: dict, arvores: int) -> pd.DataFrame:
     def um_mes(mes: pd.Period) -> pd.DataFrame:
         treino = recorte(voos, None, str(mes - config.MESES_ATE_PUBLICAR))
         alvo = recorte(voos, str(mes), str(mes))
-        saida = alvo[["partida_prevista", "mes", "empresa", "origem", "destino", "atrasou"]].copy()
+        identificacao = ["partida_prevista", "mes", "empresa", "origem", "destino"]
+        saida = alvo[[*identificacao, "atrasou", "atraso_min"]].copy()
         saida["media"] = treino["atrasou"].mean()
         saida["historico"] = referencia_historica(alvo)
         saida["logistica"] = referencia_logistica(treino, alvo)
         for nome, lista in colunas.items():
-            saida[nome] = treinar(treino, parametros, arvores, lista).prever(alvo)
+            treinado = treinar(treino, parametros, arvores, lista)
+            saida[nome] = treinado.prever(alvo)
+            if nome == "modelo":
+                saida["voo_distante"] = treinado.prever(apagar_tempo(alvo))
+        do_tamanho = tamanho.treinar(treino)
+        saida = saida.join(do_tamanho.prever(alvo))
+        atrasados = tamanho.so_atrasados(treino)
+        for nome in tamanho.LIMITES:
+            saida[f"{nome}_media"] = do_tamanho.medias[nome]
+            saida[f"{nome}_logistica"] = referencia_logistica(atrasados, alvo, nome)
         print(f"teste {mes}: ok", flush=True)
         return saida
 
-    with ThreadPoolExecutor(2) as fila:
-        partes = list(fila.map(um_mes, pd.period_range(*TESTE, freq="M")))
+    partes = [um_mes(mes) for mes in pd.period_range(*TESTE, freq="M")]
     return pd.concat(partes, ignore_index=True)
+
+
+def _calibracao(previsto: pd.Series, real: pd.Series) -> list[dict]:
+    """Previsto e observado em cada décimo dos voos, do menor risco para o maior."""
+    faixas = pd.qcut(previsto, 10, labels=False, duplicates="drop")
+    tabela = pd.DataFrame({"previsto": previsto, "real": real, "voos": 1}).groupby(faixas)
+    return (
+        tabela.agg({"previsto": "mean", "real": "mean", "voos": "size"})
+        .reset_index(drop=True)
+        .to_dict("records")
+    )
+
+
+def resumir_tamanho(previsoes: pd.DataFrame) -> dict:
+    """Entre os voos que atrasaram, como foi a previsão de passar de cada limite."""
+    atrasados = previsoes[previsoes["atrasou"] == 1]
+    resumo = {}
+    for nome, minutos in tamanho.LIMITES.items():
+        passou = (atrasados["atraso_min"] > minutos).astype(int)
+        real = passou.to_numpy()
+        colunas = {"media": f"{nome}_media", "logistica": f"{nome}_logistica", "modelo": nome}
+        previsto = {n: atrasados[c].to_numpy() for n, c in colunas.items()}
+        por_mes = [
+            tuple(
+                float(_perda(passou.loc[mes.index].to_numpy(), mes[c].to_numpy()).mean())
+                for c in (nome, f"{nome}_media")
+            )
+            for _, mes in atrasados.groupby("mes")
+        ]
+        resumo[nome] = {
+            "voos": len(real),
+            "geral": {n: metricas(real, p) for n, p in previsto.items()},
+            "meses": len(por_mes),
+            "meses_em_que_ganha_da_media": sum(m < media for m, media in por_mes),
+            "diferenca_log_loss_ic95": {
+                n: intervalo_do_log_loss(
+                    atrasados["partida_prevista"], real, previsto["modelo"], previsto[n]
+                )
+                for n in ("media", "logistica")
+            },
+            "calibracao": _calibracao(atrasados[nome], passou),
+        }
+    return resumo
 
 
 def resumir(previsoes: pd.DataFrame) -> dict:
@@ -147,7 +222,6 @@ def resumir(previsoes: pd.DataFrame) -> dict:
     nomes = [
         c for c in ("media", "historico", "logistica", *variantes(True)) if c in previsoes.columns
     ]
-    faixas = pd.qcut(previsoes["modelo"], 10, labels=False, duplicates="drop")
     por_mes = {
         str(mes.date())[:7]: {
             n: metricas(g["atrasou"].to_numpy(), g[n].to_numpy()) for n in ("historico", "modelo")
@@ -155,16 +229,14 @@ def resumir(previsoes: pd.DataFrame) -> dict:
         for mes, g in previsoes.groupby("mes")
     }
     outros = [n for n in nomes if n not in ("media", "modelo")]
-    calibracao = (
-        previsoes.groupby(faixas)
-        .agg(previsto=("modelo", "mean"), real=("atrasou", "mean"), voos=("atrasou", "size"))
-        .reset_index(drop=True)
-    )
     return {
         "periodo": list(TESTE),
         "voos": len(previsoes),
         "geral": {n: metricas(real, previsoes[n].to_numpy()) for n in nomes},
+        # O mesmo modelo quando a data está longe demais para haver previsão do tempo.
+        "voo_distante": metricas(real, previsoes["voo_distante"].to_numpy()),
         "por_mes": por_mes,
         "ganho_roc_auc_ic95": intervalos_da_diferenca(previsoes, "modelo", outros),
-        "calibracao": calibracao.to_dict("records"),
+        "calibracao": _calibracao(previsoes["modelo"], previsoes["atrasou"]),
+        "tamanho": resumir_tamanho(previsoes),
     }

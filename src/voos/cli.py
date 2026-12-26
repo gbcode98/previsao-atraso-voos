@@ -9,7 +9,17 @@ from pathlib import Path
 
 import pandas as pd
 
-from voos import atributos, avaliacao, config, fontes, limpeza, modelo, monitoramento, retreino
+from voos import (
+    atributos,
+    avaliacao,
+    config,
+    fontes,
+    limpeza,
+    modelo,
+    monitoramento,
+    retreino,
+    tamanho,
+)
 from voos.previsao import NOMES_EMPRESAS, Previsor, salvar_estado
 
 
@@ -48,7 +58,8 @@ def baixar(args: argparse.Namespace) -> None:
     # O clima precisa saber quais são os maiores aeroportos, e isso sai dos voos limpos.
     _limpar()
     ultimo = max(config.BRUTO_VRA.glob("VRA_*.csv")).stem.removeprefix("VRA_").replace("_", "-")
-    fontes.baixar_clima(pd.Period(ultimo, "M").end_time.date())
+    # Com o dia seguinte: a última noite do mês em Brasília já é o outro dia em UTC.
+    fontes.baixar_clima(pd.Period(ultimo, "M").end_time.date() + timedelta(days=1))
 
 
 def preparar(args: argparse.Namespace) -> None:
@@ -77,12 +88,16 @@ def testar(args: argparse.Namespace) -> None:
     resumo = avaliacao.resumir(previsoes)
     _gravar_json(config.MODELOS / "avaliacao.json", resumo)
     print(pd.DataFrame(resumo["geral"]).T.round(4).to_string())
+    for nome, valores in resumo["tamanho"].items():
+        print(f"\n{nome}, entre {valores['voos']} voos atrasados")
+        print(pd.DataFrame(valores["geral"]).T.round(4).to_string())
 
 
 def _treinar_e_salvar(voos: pd.DataFrame, ate: str | None = None) -> None:
     ajuste = _ler_ajuste()
     final = modelo.treinar(voos, ajuste["parametros"], ajuste["arvores"])
     final.salvar(config.MODELOS)
+    tamanho.treinar(voos).salvar(config.MODELOS)
     ultimo = salvar_estado(config.VOOS, config.MODELOS, ate)
     # `ultimo_mes` é o do histórico; `modelo_ate`, o do treino. Só diferem se um retreino
     # mantiver o modelo antigo.
@@ -119,9 +134,11 @@ def retreinar(args: argparse.Namespace) -> None:
     voos = pd.read_parquet(config.ATRIBUTOS)
     treino, ajuste = _ler_json("treino.json"), _ler_ajuste()
     atual = modelo.Modelo.carregar(config.MODELOS)
+    tamanho_atual = tamanho.Tamanho.carregar(config.MODELOS)
     resultado = retreino.comparar(
         voos,
         atual,
+        tamanho_atual,
         treino.get("modelo_ate", treino["ultimo_mes"]),
         ajuste["parametros"],
         ajuste["arvores"],
@@ -129,7 +146,7 @@ def retreinar(args: argparse.Namespace) -> None:
     # Antes de qualquer troca: como o modelo publicado se saiu nos meses que chegaram agora.
     chegaram = voos[voos["mes"] > pd.Timestamp(f"{treino['ultimo_mes']}-01")]
     medidos = [
-        monitoramento.medir(mes, atual.prever(mes), "publicado")
+        monitoramento.medir(mes, atual, tamanho_atual, "publicado")
         for _, mes in chegaram.groupby("mes")
     ]
     _guardar_meses(medidos)
@@ -160,6 +177,8 @@ def prever(args: argparse.Namespace) -> None:
     empresa = NOMES_EMPRESAS.get(args.empresa, args.empresa)
     print(f"{empresa}, {args.origem} para {args.destino}, {args.partida:%d/%m/%Y %H:%M}")
     print(f"Chance de sair com mais de {config.ATRASO_MIN} min de atraso: {risco:.0%}")
+    uma, duas = voo["mais_de_1h"].iloc[0], voo["mais_de_2h"].iloc[0]
+    print(f"Se atrasar, chance de passar de 1 hora: {uma:.0%}; de 2 horas: {duas:.0%}")
     print(f"Média recente dos voos domésticos: {previsor.taxa_geral:.0%}")
     if clima is None:
         print("Sem previsão do tempo: o voo está longe demais ou ela foi desligada.")

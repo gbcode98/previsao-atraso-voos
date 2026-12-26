@@ -1,24 +1,24 @@
 {
   "escolhido": {
-    "nome": "127 folhas, mais contido",
+    "nome": "63 folhas, mais contido",
     "parametros": {
       "learning_rate": 0.05,
       "feature_fraction": 0.6,
       "bagging_fraction": 0.8,
       "cat_smooth": 100,
       "min_data_per_group": 1000,
-      "num_leaves": 127,
+      "num_leaves": 63,
       "min_data_in_leaf": 2000,
       "lambda_l2": 20
     },
-    "arvores": 94,
-    "roc_auc": 0.68331,
-    "pr_auc": 0.15555,
-    "log_loss": 0.2579,
-    "brier_skill": 0.03352,
-    "acerto_top10": 0.19253,
+    "arvores": 111,
+    "roc_auc": 0.68182,
+    "pr_auc": 0.15374,
+    "log_loss": 0.25813,
+    "brier_skill": 0.03294,
+    "acerto_top10": 0.19057,
     "taxa_real": 0.07773,
-    "taxa_prevista": 0.0718
+    "taxa_prevista": 0.07238
   },
   "opcoes": [
     {
@@ -32,14 +32,14 @@
         "num_leaves": 31,
         "min_data_in_leaf": 500
       },
-      "arvores": 131,
-      "roc_auc": 0.68128,
-      "pr_auc": 0.1547,
-      "log_loss": 0.25818,
-      "brier_skill": 0.03291,
-      "acerto_top10": 0.19128,
+      "arvores": 184,
+      "roc_auc": 0.68004,
+      "pr_auc": 0.15067,
+      "log_loss": 0.2585,
+      "brier_skill": 0.03163,
+      "acerto_top10": 0.18617,
       "taxa_real": 0.07773,
-      "taxa_prevista": 0.07207
+      "taxa_prevista": 0.07225
     },
     {
       "nome": "63 folhas",
@@ -52,14 +52,14 @@
         "num_leaves": 63,
         "min_data_in_leaf": 500
       },
-      "arvores": 97,
-      "roc_auc": 0.68114,
-      "pr_auc": 0.1513,
-      "log_loss": 0.25856,
-      "brier_skill": 0.0314,
-      "acerto_top10": 0.18515,
+      "arvores": 127,
+      "roc_auc": 0.6806,
+      "pr_auc": 0.15194,
+      "log_loss": 0.25849,
+      "brier_skill": 0.03181,
+      "acerto_top10": 0.18821,
       "taxa_real": 0.07773,
-      "taxa_prevista": 0.07155
+      "taxa_prevista": 0.07141
     },
     {
       "nome": "63 folhas, mais contido",
@@ -73,14 +73,14 @@
         "min_data_in_leaf": 2000,
         "lambda_l2": 20
       },
-      "arvores": 159,
-      "roc_auc": 0.68285,
-      "pr_auc": 0.15459,
-      "log_loss": 0.25794,
-      "brier_skill": 0.03339,
-      "acerto_top10": 0.19226,
+      "arvores": 111,
+      "roc_auc": 0.68182,
+      "pr_auc": 0.15374,
+      "log_loss": 0.25813,
+      "brier_skill": 0.03294,
+      "acerto_top10": 0.19057,
       "taxa_real": 0.07773,
-      "taxa_prevista": 0.07197
+      "taxa_prevista": 0.07238
     },
     {
       "nome": "127 folhas, mais contido",
@@ -94,14 +94,14 @@
         "min_data_in_leaf": 2000,
         "lambda_l2": 20
       },
-      "arvores": 94,
-      "roc_auc": 0.68331,
-      "pr_auc": 0.15555,
-      "log_loss": 0.2579,
-      "brier_skill": 0.03352,
-      "acerto_top10": 0.19253,
+      "arvores": 108,
+      "roc_auc": 0.6815,
+      "pr_auc": 0.15428,
+      "log_loss": 0.25815,
+      "brier_skill": 0.03292,
+      "acerto_top10": 0.18841,
       "taxa_real": 0.07773,
-      "taxa_prevista": 0.0718
+      "taxa_prevista": 0.07249
     }
   ]
 }

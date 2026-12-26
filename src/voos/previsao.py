@@ -13,6 +13,7 @@ import pandas as pd
 
 from voos import atributos, config, fontes, limpeza
 from voos.modelo import Modelo
+from voos.tamanho import Tamanho
 
 # O Open-Meteo prevê 16 dias; o último fica de fora porque o voo pode chegar no dia seguinte.
 DIAS_COM_PREVISAO = 14
@@ -56,6 +57,8 @@ GRUPOS = {
     "Tempo no destino": [c for c in atributos.CLIMA if c.endswith("_destino")],
     "Tempo em São Paulo": [c for c in atributos.CLIMA if c.endswith("_sp")],
 }
+# Toma o lugar dos três grupos do tempo quando não há previsão nenhuma.
+SEM_TEMPO = "Falta da previsão do tempo"
 
 
 def salvar_estado(voos: Path, pasta: Path, ate: str | None = None) -> str:
@@ -97,6 +100,7 @@ class Previsor:
     def __init__(self, pasta: Path | None = None):
         pasta = pasta or config.MODELOS
         self.modelo = Modelo.carregar(pasta)
+        self.tamanho = Tamanho.carregar(pasta)
         self.rotas = pd.read_parquet(pasta / "rotas.parquet")
         self.aerodromos = pd.read_parquet(pasta / "aerodromos.parquet").set_index("aeroporto")
         self.pasta = pasta
@@ -185,12 +189,19 @@ class Previsor:
         return pronto
 
     def prever(self, *args, **kwargs) -> pd.DataFrame:
-        """Os atributos de cada horário, mais a coluna `risco`."""
+        """Os atributos de cada horário, mais `risco`, `mais_de_1h` e `mais_de_2h`.
+
+        As duas últimas valem para o caso de o voo atrasar: são a chance de passar de cada limite.
+        """
         voos = self.atributos(*args, **kwargs)
-        return voos.assign(risco=self.modelo.prever(voos))
+        return voos.assign(risco=self.modelo.prever(voos)).join(self.tamanho.prever(voos))
 
     def motivos(self, voos: pd.DataFrame) -> pd.DataFrame:
         """Quanto cada grupo multiplica a chance de atraso (1 = não muda nada)."""
         contribuicoes = self.modelo.contribuicoes(voos)
-        somas = pd.DataFrame({g: contribuicoes[c].sum(axis=1) for g, c in GRUPOS.items()})
+        grupos = GRUPOS
+        if voos[atributos.CLIMA].isna().all(axis=None):
+            grupos = {g: c for g, c in GRUPOS.items() if not g.startswith("Tempo")}
+            grupos[SEM_TEMPO] = atributos.CLIMA
+        somas = pd.DataFrame({g: contribuicoes[c].sum(axis=1) for g, c in grupos.items()})
         return np.exp(somas)

@@ -73,7 +73,10 @@ def gravar_vra(pasta, mes: str, linhas: list[str]) -> None:
 
 
 def _voos_sinteticos(mes: str, sorteio: np.random.Generator) -> list[str]:
-    """Quatro voos por par de aeroportos e dia; à noite e na Azul o atraso é mais comum."""
+    """Quatro voos por par de aeroportos e dia; à noite e na Azul o atraso é mais comum.
+
+    Saindo de Manaus (SBEG), o atraso é mais longo: 90 ou 150 minutos em vez de 45.
+    """
     linhas, numero = [], 1000
     for dia in pd.period_range(f"{mes}-01", pd.Period(mes, "M").end_time.date(), freq="D"):
         for origem in AEROPORTOS:
@@ -83,7 +86,9 @@ def _voos_sinteticos(mes: str, sorteio: np.random.Generator) -> list[str]:
                 for hora, empresa in ((7, "GLO"), (12, "AZU"), (18, "AZU"), (21, "GLO")):
                     numero += 1
                     chance = 0.03 + 0.25 * (hora >= 18) + 0.12 * (empresa == "AZU")
-                    atraso = 45 if sorteio.random() < chance else 5
+                    longo = numero % 10 < (8 if origem == "SBEG" else 2)
+                    tamanho = (90 if numero % 3 else 150) if longo else 45
+                    atraso = tamanho if sorteio.random() < chance else 5
                     linhas.append(
                         linha_vra(empresa, str(numero), origem, destino, f"{dia}T{hora:02d}:15",
                                   atraso)

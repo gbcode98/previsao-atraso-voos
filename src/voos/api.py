@@ -59,8 +59,16 @@ class Motivo(BaseModel):
     fator: float = Field(description="Quanto multiplica a chance de atraso; 1 não muda nada")
 
 
+class SeAtrasar(BaseModel):
+    mais_de_1h: float = Field(description="Chance de o atraso passar de 1 hora, de 0 a 1")
+    mais_de_2h: float = Field(description="Chance de o atraso passar de 2 horas, de 0 a 1")
+
+
 class Previsao(BaseModel):
     risco: float = Field(description="Chance de sair com mais de 30 minutos de atraso, de 0 a 1")
+    se_atrasar: SeAtrasar = Field(
+        description="Vale só para o caso de o voo atrasar mais de 30 minutos"
+    )
     media_recente: float = Field(description="Taxa de atraso recente dos voos domésticos")
     usou_previsao_do_tempo: bool
     motivos: list[Motivo] = Field(description="Do que mais pesou para o que menos pesou")
@@ -164,8 +172,13 @@ def prever(pedido: Pedido, requisicao: Request) -> Previsao:
     previsto = previsor.prever(*voo, [pedido.partida], clima=clima)
     fatores = previsor.motivos(previsto).iloc[0]
     ordem = fatores.map(lambda fator: max(fator, 1 / fator)).sort_values(ascending=False).index
+    linha = previsto.iloc[0]
     return Previsao(
-        risco=round(float(previsto["risco"].iloc[0]), 4),
+        risco=round(float(linha["risco"]), 4),
+        se_atrasar=SeAtrasar(
+            mais_de_1h=round(float(linha["mais_de_1h"]), 4),
+            mais_de_2h=round(float(linha["mais_de_2h"]), 4),
+        ),
         media_recente=round(previsor.taxa_geral, 4),
         usou_previsao_do_tempo=clima is not None,
         motivos=[Motivo(grupo=g, fator=round(float(fatores[g]), 3)) for g in ordem],

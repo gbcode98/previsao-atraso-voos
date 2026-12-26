@@ -10,7 +10,7 @@ from conftest import clima_sintetico
 from streamlit.testing.v1 import AppTest
 
 from voos import atributos, avaliacao, cli, config, fontes, modelo, monitoramento, previsao
-from voos.previsao import GRUPOS, Previsor, hoje
+from voos.previsao import GRUPOS, SEM_TEMPO, Previsor, hoje
 
 
 @pytest.fixture(scope="module")
@@ -66,6 +66,32 @@ def test_teste_so_treina_com_o_que_estava_publicado(dados_prontos, monkeypatch):
     assert sorted(vistos.values()) == [pd.Timestamp("2024-07-01"), pd.Timestamp("2024-08-01")]
 
 
+def test_poucos_voos_sem_tempo_nao_ensinam_nada_errado(dados_prontos):
+    """Já aconteceu: a última noite do mês estava sem tempo, e quase todos ali atrasaram muito.
+
+    O modelo concluía que "sem previsão do tempo" era atraso, e isso valia para toda data distante.
+    """
+    treino = dados_prontos.copy()
+    ultimos = treino.index[-60:]
+    treino.loc[ultimos, atributos.CLIMA] = np.nan
+    treino.loc[ultimos, "atrasou"] = 1
+    parametros = {"num_leaves": 15, "min_data_in_leaf": 20, "learning_rate": 0.1}
+    alvo = dados_prontos.head(5000)
+    treinado = modelo.treinar(treino, parametros, 60)
+    com, sem = treinado.prever(alvo).mean(), treinado.prever(modelo.apagar_tempo(alvo)).mean()
+    assert sem == pytest.approx(com, rel=0.15)
+
+
+def test_apagar_tempo_so_mexe_no_tempo(dados_prontos):
+    apagado = modelo.apagar_tempo(dados_prontos, 0.1)
+    sem = apagado["cape_24h_sp"].isna() & dados_prontos["cape_24h_sp"].notna()
+    assert sem.mean() == pytest.approx(0.1, abs=0.01)
+    assert apagado.loc[sem, atributos.CLIMA].isna().all().all()
+    pd.testing.assert_frame_equal(apagado[~sem], dados_prontos[~sem])
+    resto = [c for c in dados_prontos if c not in atributos.CLIMA]
+    pd.testing.assert_frame_equal(apagado[resto], dados_prontos[resto])
+
+
 def test_modelo_encontra_o_padrao_plantado(treinado):
     """Nos dados sintéticos, noite e Azul atrasam mais."""
     dia = datetime(2024, 11, 20)
@@ -106,10 +132,17 @@ def test_treino_e_uso_calculam_os_mesmos_atributos(dados_prontos, treinado, monk
 
 def test_motivos_explicam_a_previsao_inteira(treinado):
     assert sorted(c for g in GRUPOS.values() for c in g) == sorted(atributos.ATRIBUTOS)
-    voos = treinado.prever("AZU", "SBGR", "SBFL", [datetime(2024, 11, 20, 18, 15)])
-    chance = voos["risco"] / (1 - voos["risco"])
-    base = np.exp(treinado.modelo.contribuicoes(voos)["base"])
-    assert (base * treinado.motivos(voos).prod(axis=1)).iloc[0] == pytest.approx(chance.iloc[0])
+    clima = clima_sintetico("2024-11-19", "2024-11-22")
+    for tempo, tem, nao_tem in (
+        (clima, "Tempo em São Paulo", SEM_TEMPO),
+        (None, SEM_TEMPO, "Tempo em São Paulo"),
+    ):
+        voos = treinado.prever("AZU", "SBGR", "SBFL", [datetime(2024, 11, 20, 18, 15)], clima=tempo)
+        chance = voos["risco"] / (1 - voos["risco"])
+        base = np.exp(treinado.modelo.contribuicoes(voos)["base"])
+        motivos = treinado.motivos(voos)
+        assert tem in motivos and nao_tem not in motivos
+        assert (base * motivos.prod(axis=1)).iloc[0] == pytest.approx(chance.iloc[0])
 
 
 def test_categoria_desconhecida_nao_quebra(dados_prontos, treinado):
@@ -127,6 +160,7 @@ def test_comando_prever(treinado, capsys):
     saida = capsys.readouterr().out
     assert "Gol, SBGR para SBFL, 20/11/2024 07:15" in saida
     saida.encode("cp1252")  # O terminal do Windows não aceita qualquer caractere.
+    assert "Se atrasar, chance de passar de 1 hora:" in saida
     assert "Sem previsão do tempo" in saida
 
 
@@ -159,7 +193,8 @@ def abrir_painel(treinado, monkeypatch):
 def test_painel(abrir_painel, com_rede):
     app = abrir_painel(com_rede)
     assert app.metric[0].value.endswith("%")
-    assert len(app.get("vega_lite_chart")) == 6
+    assert len(app.get("vega_lite_chart")) == 8
+    assert any("Passar de 2 horas" in m.value for m in app.markdown)
     assert bool(app.info) != com_rede
     # Trocar a empresa refaz as rotas e a previsão sem erro.
     app.selectbox[0].select("AZU").run()
