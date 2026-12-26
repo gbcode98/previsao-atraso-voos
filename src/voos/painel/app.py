@@ -3,14 +3,28 @@
 import contextlib
 import json
 from datetime import date, datetime, time, timedelta
+from pathlib import Path
 
 import httpx
+import numpy as np
 import pandas as pd
 import streamlit as st
 
 from voos import config, fontes, monitoramento
-from voos.painel import graficos
-from voos.previsao import DIAS_A_FRENTE, DIAS_COM_PREVISAO, NOMES_EMPRESAS, Previsor, hoje
+from voos.painel import cartoes, graficos
+from voos.painel.cartoes import porcento
+from voos.painel.cores import CLARO, ESCURO, Cores, variaveis_css
+from voos.previsao import (
+    DIAS_A_FRENTE,
+    DIAS_COM_PREVISAO,
+    NOMES_EMPRESAS,
+    RISCO_ALTO,
+    RISCO_MEDIO,
+    Previsor,
+    hoje,
+    nivel,
+    sem_o_fator,
+)
 
 NOMES_TESTE = {
     "media": "Mesma taxa para todos",
@@ -31,15 +45,15 @@ CIDADES = {
     "SBRJ": "Rio de Janeiro, Santos Dumont",
     "SBCF": "Belo Horizonte, Confins",
     "SBBH": "Belo Horizonte, Pampulha",
+    "SBIP": "Ipatinga",
+    "SBZM": "Juiz de Fora",
+    "SBJE": "Jericoacoara",
 }
 
 
-def porcento(valor: float, casas: int = 0) -> str:
-    return f"{valor * 100:.{casas}f}%".replace(".", ",")
-
-
-def vezes(valor: float) -> str:
-    return f"{valor:.1f}×".replace(".", ",")
+def cores() -> Cores:
+    """As do tema que a pessoa está usando; se o navegador não disser, o claro."""
+    return ESCURO if st.context.theme.type == "dark" else CLARO
 
 
 @st.cache_resource
@@ -47,21 +61,24 @@ def previsor() -> Previsor:
     return Previsor()
 
 
-# Por aeroporto, e não por rota: os de São Paulo entram em todas as consultas.
-@st.cache_data(ttl=3600, max_entries=500, show_spinner="Consultando a previsão do tempo...")
-def clima_do_aeroporto(lat: float, lon: float, dia: date) -> pd.DataFrame:
-    return fontes.previsao_do_tempo(lat, lon, dia)
+@st.cache_data(ttl=3600, max_entries=200, show_spinner="Consultando a previsão do tempo...")
+def clima_da_rota(locais: fontes.Locais, inicio: date, fim: date) -> pd.DataFrame:
+    return fontes.previsao_do_tempo(locais, inicio, fim)
 
 
-def ler_link() -> None:
+def ler_link(p: Previsor) -> None:
     """Na primeira execução, preenche os campos com o voo que veio no endereço da página."""
     estado, link = st.session_state, st.query_params
     if "pronto" in estado:
         return
     estado["pronto"] = True
-    for campo in ("empresa", "origem", "destino"):
+    if "empresa" in link:
+        estado["empresa"] = link["empresa"]
+    # Os links antigos trazem a sigla da ANAC; os novos, a da passagem.
+    icao = {iata: icao for icao, iata in p.aerodromos["iata"].items()}
+    for campo in ("origem", "destino"):
         if campo in link:
-            estado[campo] = link[campo]
+            estado[campo] = icao.get(link[campo], link[campo])
     # Um link antigo ou editado à mão não pode quebrar a página: o que não serve é ignorado.
     with contextlib.suppress(ValueError):
         dia = date.fromisoformat(link.get("data", ""))
@@ -81,46 +98,51 @@ def escolher(coluna, rotulo: str, campo: str, opcoes: list[str], formato) -> str
 
 
 def meu_voo() -> None:
-    p = previsor()
+    p, tema = previsor(), cores()
     estado = st.session_state
-    ler_link()
+    ler_link(p)
+    iata = p.aerodromos["iata"]
 
-    def aeroporto(sigla: str) -> str:
-        return f"{CIDADES.get(sigla) or p.aerodromos.loc[sigla, 'municipio']} ({sigla})"
+    def cidade(sigla: str) -> str:
+        return CIDADES.get(sigla) or p.aerodromos.loc[sigla, "municipio"]
 
     def opcoes(coluna: str, rotas: pd.DataFrame) -> list[str]:
         """Do que tem mais voos para o que tem menos."""
         return list(rotas.groupby(coluna)["voos"].sum().sort_values(ascending=False).index)
 
-    c1, c2, c3, c4, c5 = st.columns([1.1, 2, 2, 1.2, 1])
-    empresa = escolher(
-        c1, "Empresa", "empresa", opcoes("empresa", p.rotas), lambda s: NOMES_EMPRESAS.get(s, s)
-    )
-    rotas = p.rotas[p.rotas["empresa"] == empresa]
-    origem = escolher(c2, "De", "origem", opcoes("origem", rotas), aeroporto)
-    rotas = rotas[rotas["origem"] == origem]
-    destino = escolher(c3, "Para", "destino", opcoes("destino", rotas), aeroporto)
-    horas = list(rotas[rotas["destino"] == destino]["horas"].iloc[0])
+    def aeroporto(sigla: str) -> str:
+        return f"{iata[sigla]} · {cidade(sigla)}"
 
-    estado.setdefault("dia", hoje() + timedelta(days=1))
-    # A página pode ficar aberta de um dia para o outro.
-    estado["dia"] = max(estado["dia"], hoje())
-    ultimo_dia = hoje() + timedelta(days=DIAS_A_FRENTE)
-    dia = c4.date_input(
-        "Data", key="dia", min_value=hoje(), max_value=ultimo_dia, format="DD/MM/YYYY"
-    )
-    if estado.get("rota_da_hora") != (empresa, origem, destino):
-        estado["rota_da_hora"] = (empresa, origem, destino)
-        estado["hora"] = estado.pop("hora_do_link", time(horas[len(horas) // 2]))
-    hora = c5.time_input("Partida", key="hora", help="Hora local, da passagem.")
+    with st.container(key="cartao-campos"):
+        c1, c2, c3, c4, c5 = st.columns([1.1, 1.8, 1.8, 1.4, 1])
+        empresa = escolher(
+            c1, "Empresa", "empresa", opcoes("empresa", p.rotas), lambda s: NOMES_EMPRESAS.get(s, s)
+        )
+        rotas = p.rotas[p.rotas["empresa"] == empresa]
+        origem = escolher(c2, "De", "origem", opcoes("origem", rotas), aeroporto)
+        rotas = rotas[rotas["origem"] == origem]
+        destino = escolher(c3, "Para", "destino", opcoes("destino", rotas), aeroporto)
+        horas = list(rotas[rotas["destino"] == destino]["horas"].iloc[0])
+
+        estado.setdefault("dia", hoje() + timedelta(days=1))
+        # A página pode ficar aberta de um dia para o outro.
+        estado["dia"] = max(estado["dia"], hoje())
+        ultimo_dia = hoje() + timedelta(days=DIAS_A_FRENTE)
+        dia = c4.date_input(
+            "Data", key="dia", min_value=hoje(), max_value=ultimo_dia, format="DD/MM/YYYY"
+        )
+        if estado.get("rota_da_hora") != (empresa, origem, destino):
+            estado["rota_da_hora"] = (empresa, origem, destino)
+            estado["hora"] = estado.pop("hora_do_link", time(horas[len(horas) // 2]))
+        hora = c5.time_input("Partida", key="hora", help="Hora local, da passagem.")
     if dia is None or hora is None:
         st.info("Escolha a data e a hora da partida.")
         return
     st.query_params.from_dict(
         {
             "empresa": empresa,
-            "origem": origem,
-            "destino": destino,
+            "origem": iata[origem],
+            "destino": iata[destino],
             "data": dia.isoformat(),
             "hora": f"{hora:%H:%M}",
         }
@@ -128,7 +150,7 @@ def meu_voo() -> None:
 
     aviso = None
     try:
-        tempo = p.buscar_clima(origem, destino, dia, obter=clima_do_aeroporto)
+        tempo = p.buscar_clima(origem, destino, dia, obter=clima_da_rota)
         if tempo is None:
             aviso = (
                 f"Sem previsão do tempo para esta data (ela só alcança {DIAS_COM_PREVISAO} dias). "
@@ -150,33 +172,29 @@ def meu_voo() -> None:
     escolhido = horarios.index(hora)
     risco = float(voos["risco"].iloc[escolhido])
 
-    esquerda, direita = st.columns([1, 2], gap="large")
-    with esquerda:
-        st.metric("Chance de sair com mais de 30 min de atraso", porcento(risco))
-        st.write(
-            f"É **{vezes(risco / p.taxa_geral)}** a média recente dos voos domésticos "
-            f"({porcento(p.taxa_geral)}). De cada 100 voos como este, "
-            f"cerca de **{max(1, round(risco * 100))}** atrasam."
+    st.html(
+        cartoes.bilhete(
+            empresa=NOMES_EMPRESAS.get(empresa, empresa),
+            origem=(iata[origem], cidade(origem)),
+            destino=(iata[destino], cidade(destino)),
+            dia=dia,
+            hora=hora,
+            risco=risco,
+            media=p.taxa_geral,
+            nivel=nivel(risco, p.taxa_geral),
+            cores=tema,
         )
+    )
+
+    esquerda, direita = st.columns([1.9, 1])
+    with esquerda.container(key="cartao-horas", height="stretch"):
+        st.subheader("Risco por horário")
         melhor = voos["risco"].idxmin()
         if voos["risco"].iloc[melhor] < risco * 0.8:
             st.write(
-                f"O horário de menor risco nesta rota é **{horarios[melhor]:%H:%M}**, "
+                f"Nesta rota, o horário de menor risco é **{horarios[melhor]:%H:%M}**, "
                 f"com {porcento(voos['risco'].iloc[melhor])}."
             )
-        chances, medias = voos.iloc[escolhido], p.tamanho.medias
-        st.markdown("**Se atrasar, será muito?**")
-        st.markdown(
-            f"- Passar de 1 hora: **{porcento(chances['mais_de_1h'])}** "
-            f"(média: {porcento(medias['mais_de_1h'])})\n"
-            f"- Passar de 2 horas: **{porcento(chances['mais_de_2h'])}** "
-            f"(média: {porcento(medias['mais_de_2h'])})",
-            help="Só para o caso de o voo sair com mais de 30 minutos de atraso. "
-            "A média é a dos voos que atrasaram desde abril de 2024.",
-        )
-    with direita:
-        st.markdown("**Risco por horário, nas horas em que a empresa voa esta rota**")
-        st.caption(f"Linha tracejada: média recente dos voos domésticos, {porcento(p.taxa_geral)}.")
         tabela_horas = pd.DataFrame(
             {
                 "hora": [f"{h:%H:%M}" for h in horarios],
@@ -184,19 +202,45 @@ def meu_voo() -> None:
                 "escolhida": [h == hora for h in horarios],
             }
         )
-        st.altair_chart(graficos.risco_por_hora(tabela_horas, p.taxa_geral), width="stretch")
+        st.altair_chart(graficos.risco_por_hora(tabela_horas, p.taxa_geral, tema), width="stretch")
+        st.caption(
+            "Só as horas em que a empresa voa esta rota. Linha tracejada: média recente dos voos "
+            f"domésticos, {porcento(p.taxa_geral)}."
+        )
+    with direita.container(key="cartao-tamanho", height="stretch"):
+        st.subheader("Se atrasar, será muito?")
+        chances, medias = voos.iloc[escolhido], p.tamanho.medias
+        st.html(
+            cartoes.se_atrasar(
+                (f"Passar de {nome}", float(chances[limite]), medias[limite])
+                for nome, limite in (("1 hora", "mais_de_1h"), ("2 horas", "mais_de_2h"))
+            )
+        )
+        st.caption(
+            "Só vale se o voo sair com mais de 30 minutos de atraso. "
+            "A média é a dos voos que atrasaram desde abril de 2024."
+        )
 
-    st.caption("O endereço desta página guarda o voo escolhido: copie para compartilhar.")
-    st.markdown("**O que pesou nesta previsão**")
-    st.caption(
-        "Quanto cada grupo de informações multiplica a chance de atraso, em relação ao voo médio. "
-        "É como o modelo fez a conta, não uma prova de causa."
-    )
     fatores = p.motivos(voos.iloc[[escolhido]]).iloc[0]
-    fatores = fatores.reindex(fatores.sub(1).abs().sort_values(ascending=False).index)
+    # Dobrar (2×) e cair à metade (0,5×) pesam o mesmo, como no tamanho das barras.
+    fatores = fatores.reindex(np.log(fatores).abs().sort_values(ascending=False).index)
     tabela = pd.DataFrame({"grupo": fatores.index, "fator": fatores.to_numpy()})
     tabela["texto"] = tabela["fator"].map(lambda f: f"{f:.2f}×".replace(".", ","))
-    st.altair_chart(graficos.motivos(tabela), width="stretch")
+    with st.container(key="cartao-motivos"):
+        st.subheader("O que pesou nesta previsão")
+        esquerda, direita = st.columns([1, 1.5], gap="large")
+        # Só os que mudam o número que está na tela.
+        principais = [
+            (grupo, risco, sem)
+            for grupo, fator in fatores.items()
+            if porcento(sem := sem_o_fator(risco, fator)) != porcento(risco)
+        ]
+        esquerda.html(cartoes.motivos(principais[:4]))
+        direita.altair_chart(graficos.motivos(tabela, tema), width="stretch")
+        st.caption(
+            "O gráfico mostra quanto cada grupo de informações multiplica a chance de atraso, em "
+            "relação ao voo médio. É como o modelo fez a conta, não uma prova de causa."
+        )
 
     with st.expander("Ver os números em tabela"):
         a, b = st.columns(2)
@@ -207,9 +251,15 @@ def meu_voo() -> None:
             hide_index=True,
         )
         b.dataframe(tabela[["grupo", "texto"]], hide_index=True)
+    st.caption(
+        f"Risco baixo é menos de {cartoes.vezes(RISCO_MEDIO)} a média, e alto, "
+        f"{cartoes.vezes(RISCO_ALTO)} ou mais. O endereço desta página guarda o voo escolhido: "
+        "copie para compartilhar."
+    )
 
 
 def confianca() -> None:
+    tema = cores()
     resumo = json.loads((config.MODELOS / "avaliacao.json").read_text(encoding="utf-8"))
     modelo, historico = resumo["geral"]["modelo"], resumo["geral"]["historico"]
     inicio, fim = (f"{mes[5:]}/{mes[:4]}" for mes in resumo["periodo"])
@@ -220,23 +270,27 @@ def confianca() -> None:
     )
     a, b, c = st.columns(3)
     a.metric(
-        "Atrasos entre os 10% de maior risco",
-        porcento(modelo["acerto_top10"]),
+        border=True,
+        label="Atrasos entre os 10% de maior risco",
+        value=porcento(modelo["acerto_top10"]),
         help=f"Na consulta ao histórico: {porcento(historico['acerto_top10'])}.",
     )
-    b.metric("Atrasos em todos os voos", porcento(modelo["taxa_real"]))
+    b.metric("Atrasos em todos os voos", porcento(modelo["taxa_real"]), border=True)
     c.metric(
-        "ROC AUC",
-        f"{modelo['roc_auc']:.3f}".replace(".", ","),
+        border=True,
+        label="ROC AUC",
+        value=f"{modelo['roc_auc']:.3f}".replace(".", ","),
         help="0,5 é sorteio; 1 é acertar sempre a ordem dos riscos.",
     )
 
-    esquerda, direita = st.columns(2, gap="large")
-    with esquerda:
+    esquerda, direita = st.columns(2)
+    with esquerda.container(key="cartao-calibracao", height="stretch"):
         st.markdown("**Quando ele diz 20%, atrasa 20%?**")
         st.caption("Cada ponto é um décimo dos voos. Sobre a linha tracejada, a resposta é sim.")
-        st.altair_chart(graficos.calibracao(pd.DataFrame(resumo["calibracao"])), width="stretch")
-    with direita:
+        st.altair_chart(
+            graficos.calibracao(pd.DataFrame(resumo["calibracao"]), cores=tema), width="stretch"
+        )
+    with direita.container(key="cartao-meses", height="stretch"):
         st.markdown("**Ele ganha da consulta ao histórico todo mês?**")
         st.caption("Capacidade de separar os voos que atrasam dos que não atrasam.")
         meses = pd.DataFrame(
@@ -246,23 +300,25 @@ def confianca() -> None:
                 for nome, serie in (("modelo", "Modelo"), ("historico", "Consulta ao histórico"))
             ]
         )
-        st.altair_chart(graficos.por_mes(meses), width="stretch")
+        st.altair_chart(graficos.por_mes(meses, tema), width="stretch")
 
-    st.markdown("**Quando atrasa, ele sabe se será muito?**")
-    um, dois = resumo["tamanho"]["mais_de_1h"], resumo["tamanho"]["mais_de_2h"]
-    atrasados = f"{um['voos']:,}".replace(",", ".")
-    st.caption(
-        f"Só os {atrasados} voos do teste que atrasaram. Cada ponto é um décimo deles. "
-        f"Ele errou menos do que dizer sempre a média em {um['meses_em_que_ganha_da_media']} de "
-        f"{um['meses']} meses para 1 hora e em {dois['meses_em_que_ganha_da_media']} de "
-        f"{dois['meses']} para 2 horas."
-    )
-    for coluna, medida, limite in zip(
-        st.columns(2, gap="large"), (um, dois), ("1 hora", "2 horas"), strict=True
-    ):
-        faixas = pd.DataFrame(medida["calibracao"])
-        titulos = f"Chance prevista de passar de {limite}", f"Passaram de {limite}"
-        coluna.altair_chart(graficos.calibracao(faixas, *titulos, altura=260), width="stretch")
+    with st.container(key="cartao-muito"):
+        st.markdown("**Quando atrasa, ele sabe se será muito?**")
+        um, dois = resumo["tamanho"]["mais_de_1h"], resumo["tamanho"]["mais_de_2h"]
+        atrasados = f"{um['voos']:,}".replace(",", ".")
+        st.caption(
+            f"Só os {atrasados} voos do teste que atrasaram. Cada ponto é um décimo deles. "
+            "Ele errou menos do que dizer sempre a média em "
+            f"{um['meses_em_que_ganha_da_media']} de {um['meses']} meses para 1 hora e em "
+            f"{dois['meses_em_que_ganha_da_media']} de {dois['meses']} para 2 horas."
+        )
+        for coluna, medida, limite in zip(
+            st.columns(2, gap="large"), (um, dois), ("1 hora", "2 horas"), strict=True
+        ):
+            faixas = pd.DataFrame(medida["calibracao"])
+            titulos = f"Chance prevista de passar de {limite}", f"Passaram de {limite}"
+            grafico = graficos.calibracao(faixas, *titulos, altura=260, cores=tema)
+            coluna.altair_chart(grafico, width="stretch")
 
     st.markdown("**Todas as comparações**")
     linhas = [
@@ -286,6 +342,7 @@ def confianca() -> None:
 
 
 def acompanhamento() -> None:
+    tema = cores()
     meses = json.loads((config.MODELOS / "monitoramento.json").read_text(encoding="utf-8"))["meses"]
     ultimo = meses[-1]
     nome = monitoramento.nome_do_mes(ultimo["mes"])
@@ -302,8 +359,8 @@ def acompanhamento() -> None:
     def rotulo(mes: dict) -> str:
         return f"{mes['mes'][5:]}/{mes['mes'][2:4]}"
 
-    esquerda, direita = st.columns(2, gap="large")
-    with esquerda:
+    esquerda, direita = st.columns(2)
+    with esquerda.container(key="cartao-previsto", height="stretch"):
         st.markdown("**Voos atrasados: previsto e observado**")
         st.caption("Em meses fora do padrão, o modelo demora a perceber que o nível mudou.")
         taxas = pd.DataFrame(
@@ -313,8 +370,8 @@ def acompanhamento() -> None:
                 for serie, campo in (("Previsto", "taxa_prevista"), ("Observado", "taxa_real"))
             ]
         )
-        st.altair_chart(graficos.previsto_e_real(taxas), width="stretch")
-    with direita:
+        st.altair_chart(graficos.previsto_e_real(taxas, tema), width="stretch")
+    with direita.container(key="cartao-vantagem", height="stretch"):
         st.markdown("**Quanto ele erra a menos que o histórico**")
         st.caption("Diferença de log loss. Abaixo de zero, a consulta simples teria sido melhor.")
         ganhos = pd.DataFrame(
@@ -326,7 +383,7 @@ def acompanhamento() -> None:
                 for m in meses
             ]
         )
-        st.altair_chart(graficos.vantagem(ganhos), width="stretch")
+        st.altair_chart(graficos.vantagem(ganhos, tema), width="stretch")
 
     st.markdown("**Mês a mês**")
     st.caption("As colunas de 1 hora contam só os voos que atrasaram.")
@@ -347,13 +404,18 @@ def acompanhamento() -> None:
 
 def main() -> None:
     st.set_page_config(page_title="Meu voo vai atrasar?", page_icon="✈️", layout="wide")
-    st.title("Meu voo vai atrasar?")
+    estilo = Path(__file__).with_name("estilo.css").read_text(encoding="utf-8")
+    st.html(f"<style>{variaveis_css(cores())}\n{estilo}</style>")
     treino = json.loads((config.MODELOS / "treino.json").read_text(encoding="utf-8"))
     ano, mes = treino["ultimo_mes"].split("-")
-    st.caption(
-        f"Voos domésticos no Brasil. Dados da ANAC até {mes}/{ano} e previsão do tempo do "
-        "[Open-Meteo](https://open-meteo.com/). "
-        "[Código e metodologia](https://github.com/gbcode98/previsao-atraso-voos)."
+    st.html(
+        cartoes.cabecalho(
+            "Meu voo vai atrasar?",
+            f"Voos domésticos no Brasil. Dados da ANAC até {mes}/{ano} e previsão do tempo do "
+            '<a href="https://open-meteo.com/" target="_blank">Open-Meteo</a>. '
+            '<a href="https://github.com/gbcode98/previsao-atraso-voos" target="_blank">'
+            "Código e metodologia</a>.",
+        )
     )
     voo, prova, meses = st.tabs(["Meu voo", "Dá para confiar?", "Como ele está indo?"])
     with voo:

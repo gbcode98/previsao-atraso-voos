@@ -31,6 +31,9 @@ voos = "voos.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+voos = ["siglas.csv", "painel/estilo.css", "painel/static/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"

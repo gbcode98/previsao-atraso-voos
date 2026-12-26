@@ -87,12 +87,16 @@ def test_lista_de_aerodromos_em_outro_endereco_e_um_erro(rede, tmp_path, monkeyp
         fontes.baixar_aerodromos()
 
 
+FLORIPA = (("SBFL", -27.6, -48.5),)
+DIAS = date(2026, 12, 25), date(2026, 12, 26)
+
+
 def test_painel_nao_fica_esperando_o_limite_do_open_meteo(rede):
     """No download, 429 espera um minuto. Com alguém olhando a página, falha na hora."""
     pedidos = []
     rede(lambda pedido: pedidos.append(pedido) or httpx.Response(429))
     with pytest.raises(RuntimeError, match="não respondeu"):
-        fontes.previsao_do_tempo(-27.6, -48.5, date(2026, 12, 25))
+        fontes.previsao_do_tempo(FLORIPA, *DIAS)
     assert len(pedidos) == 1
 
 
@@ -114,7 +118,7 @@ def test_uma_falha_do_open_meteo_nao_perde_o_tempo(rede, falha):
         return resposta
 
     rede(responder)
-    assert len(fontes.previsao_do_tempo(-27.6, -48.5, date(2026, 12, 25))) == 1
+    assert len(fontes.previsao_do_tempo(FLORIPA, *DIAS)) == 1
 
 
 @pytest.mark.parametrize("corpo", ["<html>", "{}", "[]", '{"hourly": '])
@@ -122,14 +126,40 @@ def test_resposta_sem_os_dados_e_falha_do_servico(rede, corpo):
     """O painel e a API sabem responder sem o tempo, mas só se o erro for este."""
     rede(lambda _: httpx.Response(200, text=corpo))
     with pytest.raises(RuntimeError, match="não respondeu"):
-        fontes.previsao_do_tempo(-27.6, -48.5, date(2026, 12, 25))
+        fontes.previsao_do_tempo(FLORIPA, *DIAS)
 
 
 def test_limite_do_open_meteo_espera_e_tenta_de_novo(rede):
     respostas = iter([httpx.Response(429), httpx.Response(200, json={"hourly": HORAS})])
     rede(lambda _: next(respostas))
     with httpx.Client() as cliente:
-        assert fontes._pedir_clima(cliente, "https://exemplo", {}) == HORAS
+        assert fontes._pedir_clima(cliente, "https://exemplo", {}) == [HORAS]
+
+
+def test_previsao_de_varios_lugares_num_pedido_so(rede):
+    """Cada lugar fica com as suas horas, na ordem em que foi pedido."""
+    pedidos = []
+
+    def responder(pedido):
+        pedidos.append(pedido)
+        corpo = [{"hourly": {**HORAS, "precipitation": [chuva]}} for chuva in (3.0, 7.0)]
+        return httpx.Response(200, json=corpo)
+
+    rede(responder)
+    clima = fontes.previsao_do_tempo((*FLORIPA, ("SBGR", -23.4, -46.5)), *DIAS)
+    [pedido] = pedidos
+    assert pedido.url.params["latitude"] == "-27.6,-23.4"
+    assert pedido.url.params["longitude"] == "-48.5,-46.5"
+    assert dict(zip(clima["aeroporto"], clima["precipitation"], strict=True)) == {
+        "SBFL": 3.0,
+        "SBGR": 7.0,
+    }
+
+
+def test_resposta_com_lugar_faltando_e_falha_do_servico(rede):
+    rede(lambda _: httpx.Response(200, json=[{"hourly": HORAS}]))
+    with pytest.raises(RuntimeError, match="não respondeu"):
+        fontes.previsao_do_tempo((*FLORIPA, ("SBGR", -23.4, -46.5)), *DIAS)
 
 
 def test_clima_estendido_nao_repete_horas(rede, tmp_path, monkeypatch):

@@ -4,7 +4,7 @@ from datetime import timedelta
 import httpx
 import pandas as pd
 import pytest
-from conftest import clima_sintetico
+from conftest import previsao_sintetica
 from fastapi.testclient import TestClient
 
 from voos import api as modulo
@@ -31,11 +31,9 @@ def consultas(monkeypatch):
     """Troca o Open-Meteo por dados sintéticos e anota cada consulta."""
     feitas = []
 
-    def previsao(lat, lon, dia):
-        feitas.append((lat, lon, dia))
-        inicio = pd.Timestamp(dia) - pd.Timedelta(days=1)
-        clima = clima_sintetico(str(inicio), str(inicio + pd.Timedelta(days=3)))
-        return clima.query("aeroporto == 'SBGR'").drop(columns="aeroporto")
+    def previsao(*pedido):
+        feitas.append(pedido)
+        return previsao_sintetica(*pedido)
 
     monkeypatch.setattr(fontes, "previsao_do_tempo", previsao)
     modulo._clima_guardado.cache_clear()
@@ -77,12 +75,18 @@ def test_previsao_e_a_mesma_do_codigo(cliente, modelos):
     assert pesos == sorted(pesos, reverse=True)
 
 
-def test_tempo_e_consultado_uma_vez_por_aeroporto(cliente, consultas):
+def test_tempo_e_consultado_uma_vez_por_rota(cliente, consultas):
+    """Um pedido só, que serve também para os outros dias e para a volta."""
     assert cliente.post("/previsoes", json=_pedido()).json()["usou_previsao_do_tempo"] is True
-    primeira = len(consultas)
-    assert primeira == len(set(consultas)) == 4  # Florianópolis e os três de São Paulo.
-    cliente.post("/previsoes", json=_pedido())
-    assert len(consultas) == primeira
+    [(locais, inicio, fim)] = consultas
+    # Florianópolis e os três de São Paulo.
+    assert [sigla for sigla, *_ in locais] == ["SBFL", "SBGR", "SBKP", "SBSP"]
+    assert (inicio, fim) == (hoje() - timedelta(days=1), hoje() + timedelta(days=15))
+    outro_dia = _pedido(partida=f"{hoje() + timedelta(days=5)}T21:15:00")
+    volta = _pedido(origem="SBFL", destino="SBGR")
+    for pedido in (_pedido(), outro_dia, volta):
+        assert cliente.post("/previsoes", json=pedido).json()["usou_previsao_do_tempo"] is True
+    assert len(consultas) == 1
 
 
 @pytest.mark.parametrize("erro", [RuntimeError("no limite"), httpx.ConnectTimeout("lento")])

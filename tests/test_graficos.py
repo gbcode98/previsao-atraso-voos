@@ -41,7 +41,7 @@ VANTAGENS = pd.DataFrame({"mes": ["09/26", "10/26"], "vantagem": [0.04, -0.02]})
         (lambda: graficos.calibracao(FAIXAS, "Previu", "Passou", 260), ["Previu", "Passou"]),
         (lambda: graficos.por_mes(MESES), ["Modelo", "05/26", "0,70"]),
         (lambda: graficos.previsto_e_real(TAXAS), ["Previsto", "Observado", "10/26"]),
-        (lambda: graficos.vantagem(VANTAGENS), ["09/26", "+4%"]),
+        (lambda: graficos.vantagem(VANTAGENS), ["09/26", "+4%", "0%"]),
     ],
     ids=[
         "risco por hora",

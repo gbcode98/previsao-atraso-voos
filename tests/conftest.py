@@ -119,6 +119,12 @@ def clima_sintetico(inicio: str, fim: str) -> pd.DataFrame:
     return pd.concat(partes, ignore_index=True)
 
 
+def previsao_sintetica(locais, inicio, fim) -> pd.DataFrame:
+    """No lugar da consulta ao Open-Meteo: as mesmas colunas, para os locais e dias pedidos."""
+    clima = clima_sintetico(str(inicio), f"{fim} 23:00")
+    return clima[clima["aeroporto"].isin([sigla for sigla, *_ in locais])]
+
+
 @pytest.fixture(scope="session")
 def dados_prontos():
     """Dez meses de dados sintéticos, já limpos e com atributos."""

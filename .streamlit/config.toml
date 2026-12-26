@@ -1,9 +1,35 @@
+# Sem `base`: cada pessoa vê o tema claro ou o escuro, conforme o aparelho dela.
 [theme]
-base = "light"
+headingFont = "B612"
+baseRadius = "0.7rem"
+
+[[theme.fontFaces]]
+family = "B612"
+url = "app/static/B612-Regular.woff2"
+weight = 400
+
+[[theme.fontFaces]]
+family = "B612"
+url = "app/static/B612-Bold.woff2"
+weight = 700
+
+[theme.light]
 primaryColor = "#257de0"
-textColor = "#191919"
-backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#f9f9f9"
+textColor = "#14202e"
+backgroundColor = "#f3f7fc"
+secondaryBackgroundColor = "#e9f0f8"
+borderColor = "#dce5f0"
+
+[theme.dark]
+primaryColor = "#338ced"
+textColor = "#eaf0f7"
+backgroundColor = "#0c131e"
+secondaryBackgroundColor = "#1c2839"
+borderColor = "#26344a"
+
+[server]
+# A fonte do painel é servida daqui, sem consultar o Google.
+enableStaticServing = true
 
 [browser]
 gatherUsageStats = false

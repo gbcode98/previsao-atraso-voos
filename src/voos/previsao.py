@@ -19,11 +19,29 @@ from voos.tamanho import Tamanho
 DIAS_COM_PREVISAO = 14
 # Até onde faz sentido prever: a malha das empresas muda, e o histórico envelhece.
 DIAS_A_FRENTE = 180
+# Em relação à média recente. No teste, atrasaram 4% dos voos de risco baixo, 9% dos de risco médio
+# e 18% dos de risco alto.
+RISCO_MEDIO, RISCO_ALTO = 0.8, 1.5
+# Sigla ICAO, a da ANAC, para a IATA, a da passagem. Fonte: OurAirports, domínio público.
+SIGLAS = Path(__file__).with_name("siglas.csv")
 
 
 def hoje() -> date:
     """O dia de hoje em Brasília (UTC-3), mesmo que o servidor esteja em outro fuso."""
     return (datetime.now(UTC) - timedelta(hours=3)).date()
+
+
+def nivel(risco: float, media: float) -> str:
+    """O risco em uma palavra, comparado à média: baixo, médio ou alto."""
+    if risco < RISCO_MEDIO * media:
+        return "baixo"
+    return "médio" if risco < RISCO_ALTO * media else "alto"
+
+
+def sem_o_fator(risco: float, fator: float) -> float:
+    """O risco que o voo teria se um dos motivos pesasse como no voo médio."""
+    chance = risco / (1 - risco) / fator
+    return chance / (1 + chance)
 
 
 NOMES_EMPRESAS = {
@@ -105,6 +123,11 @@ class Previsor:
         self.tamanho = Tamanho.carregar(pasta)
         self.rotas = pd.read_parquet(pasta / "rotas.parquet")
         self.aerodromos = pd.read_parquet(pasta / "aerodromos.parquet").set_index("aeroporto")
+        siglas = pd.read_csv(SIGLAS, index_col="icao")["iata"]
+        # Aeroporto novo, que ainda não está na lista, aparece com a sigla da ANAC.
+        self.aerodromos["iata"] = siglas.reindex(self.aerodromos.index).fillna(
+            self.aerodromos.index.to_series()
+        )
         self.pasta = pasta
         historico = pd.read_parquet(pasta / "historico.parquet")
         self.mes_ref = historico["mes_ref"].iloc[0]
@@ -115,23 +138,28 @@ class Previsor:
         origem: str,
         destino: str,
         dia: date,
-        obter: Callable[[float, float, date], pd.DataFrame] | None = None,
+        obter: Callable[[fontes.Locais, date, date], pd.DataFrame] | None = None,
     ) -> pd.DataFrame | None:
         """Previsão atual da origem, do destino e de São Paulo; None se o dia estiver longe.
 
-        `obter` troca a consulta direta por outra (o painel passa uma com cache).
+        Vêm todos os dias da previsão, e não só o do voo: com cache, trocar a data não consulta de
+        novo. `obter` troca a consulta direta por outra (o painel e a API passam uma com cache).
         """
         obter = obter or fontes.previsao_do_tempo
         if not 0 <= (dia - hoje()).days <= DIAS_COM_PREVISAO:
             return None
-        partes = []
-        for sigla in sorted({origem, destino, *config.AEROPORTOS_SP}):
-            local = self.aerodromos.loc[sigla]
-            # No treino, os aeroportos menores não têm clima; aqui precisa ser igual.
-            if local["com_clima"]:
-                tabela = obter(float(local["lat"]), float(local["lon"]), dia)
-                partes.append(tabela.assign(aeroporto=sigla))
-        return pd.concat(partes, ignore_index=True)
+        siglas = sorted({origem, destino, *config.AEROPORTOS_SP})
+        # No treino, os aeroportos menores não têm clima; aqui precisa ser igual.
+        locais = tuple(
+            (a.Index, float(a.lat), float(a.lon))
+            for a in self.aerodromos.loc[siglas].itertuples()
+            if a.com_clima
+        )
+        # Um dia de folga de cada lado: a conta olha as 24 horas anteriores ao voo, e ele pode
+        # chegar no dia seguinte.
+        return obter(
+            locais, hoje() - timedelta(days=1), hoje() + timedelta(days=DIAS_COM_PREVISAO + 1)
+        )
 
     def voa(self, empresa: str, origem: str, destino: str) -> bool:
         """A empresa tem voos regulares recentes nesta rota?"""
