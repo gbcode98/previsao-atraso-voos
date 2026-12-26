@@ -12,6 +12,9 @@ cadastro.
 
 ![Painel com o risco de um voo, o risco por horário e o que pesou na previsão](docs/meu-voo.png)
 
+"Baixo", "médio" e "alto" comparam o voo com a média recente do país: menos de 0,8 vez, até 1,5 vez e
+daí para cima. No teste, atrasaram 4%, 9% e 18% dos voos de cada faixa.
+
 ## Resultado
 
 Teste com 393 mil voos de maio a outubro de 2026, que o modelo não viu:
@@ -232,7 +235,7 @@ flowchart LR
 | `src/voos/monitoramento.py` | O previsto contra o que aconteceu, mês a mês, e os alertas |
 | `src/voos/previsao.py` | Risco e tamanho do atraso de um voo futuro, e o que pesou no risco |
 | `src/voos/api.py` | A API |
-| `src/voos/painel/` | O painel |
+| `src/voos/painel/` | O painel: a página, os gráficos, os cartões e as cores dos temas claro e escuro |
 
 ## Retreino mensal
 
@@ -287,6 +290,7 @@ os 19. A prova deles são os próximos meses.
 - [x] **3. Monitoramento**: o que foi previsto contra o que aconteceu, com aviso quando piorar
 - [x] **4. API e Docker**: o modelo como serviço
 - [x] **5. Modelo melhor**: o vento, a época do ano e, se atrasar, a chance de passar de 1 e de 2 horas
+- [x] **6. Painel novo**: a resposta em destaque, as siglas da passagem, tema escuro e versão para celular
 
 ## Limites
 
@@ -316,5 +320,10 @@ API e confere se o contêiner prevê o mesmo que o código.
 - [Voo Regular Ativo (VRA)](https://www.gov.br/anac/pt-br/assuntos/dados-e-estatisticas/historico-de-voos)
   e lista de aeródromos públicos, da ANAC.
 - [Open-Meteo](https://open-meteo.com/), dados sob licença CC BY 4.0, gratuito para uso não comercial.
+
+- [OurAirports](https://ourairports.com/data/), domínio público: as siglas da passagem (GRU, no lugar
+  de SBGR).
+- [B612](https://github.com/polarsys/b612), a fonte dos títulos, criada para as telas de cabine da
+  Airbus. Licença SIL OFL 1.1.
 
 O código está sob a licença MIT.
