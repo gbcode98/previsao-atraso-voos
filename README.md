@@ -286,7 +286,8 @@ Quando a ANAC publica um mês novo, o GitHub Actions refaz o caminho inteiro sem
    viu. O modelo só é trocado se o candidato errar menos. Quem decide é o modelo de risco; os do
    tamanho do atraso são trocados junto, e a comparação deles também vai no PR.
 4. **Abre um PR** com a comparação e a decisão. Uma pessoa revisa e faz o merge, e o painel se
-   atualiza.
+   atualiza. Ele percebe sozinho que os arquivos mudaram e recarrega o código e o modelo, sem precisar
+   ser reiniciado.
 
 Mesmo quando o modelo é mantido, o histórico de atrasos que ele consulta é atualizado. As decisões
 ficam guardadas em `modelos/retreinos.json`, criado no primeiro retreino.
