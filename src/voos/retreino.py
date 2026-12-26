@@ -3,15 +3,18 @@
 O modelo atual nunca viu o mês novo; o candidato treina com ele. Para a comparação ser justa, os
 últimos `DIAS_DE_PROVA` dias do mês ficam fora do treino do candidato e só neles os dois são
 comparados. Se o candidato ganhar, a mesma receita é treinada de novo com todos os dados.
+
+Quem decide é o modelo de risco. Os de tamanho do atraso são trocados junto com ele, e a comparação
+deles vai no relatório: em dez dias há poucos voos atrasados para uma decisão separada.
 """
 
 from dataclasses import dataclass, field
 
-import numpy as np
 import pandas as pd
 
-from voos import avaliacao
+from voos import avaliacao, tamanho
 from voos.modelo import Modelo, treinar
+from voos.tamanho import Tamanho
 
 DIAS_DE_PROVA = 10
 
@@ -28,6 +31,7 @@ class Resultado:
     prova: dict
     metricas: dict[str, dict[str, float]]
     diferenca_log_loss_ic95: list[float]
+    tamanho: dict[str, dict]
     conferencias: list[str] = field(default_factory=list)
 
     def registro(self) -> dict:
@@ -38,6 +42,7 @@ class Resultado:
             "prova": self.prova,
             "metricas": self.metricas,
             "diferenca_log_loss_ic95": self.diferenca_log_loss_ic95,
+            "tamanho": self.tamanho,
         }
 
 
@@ -77,32 +82,13 @@ def conferir_dados(voos: pd.DataFrame, mes: str) -> list[str]:
     return [texto for _, texto in conferencias]
 
 
-def _perda(real: np.ndarray, previsto: np.ndarray) -> np.ndarray:
-    previsto = np.clip(previsto, 1e-6, 1 - 1e-6)
-    return -(real * np.log(previsto) + (1 - real) * np.log(1 - previsto))
-
-
-def _intervalo(voos: pd.DataFrame, candidato: np.ndarray, atual: np.ndarray) -> list[float]:
-    """Intervalo de 95% da diferença de log loss, com sorteio por dia."""
-    real = voos["atrasou"].to_numpy()
-    por_dia = (
-        pd.DataFrame(
-            {
-                "dia": voos["partida_prevista"].dt.date.to_numpy(),
-                "diferenca": _perda(real, candidato) - _perda(real, atual),
-            }
-        )
-        .groupby("dia")["diferenca"]
-        .agg(["sum", "size"])
-        .to_numpy()
-    )
-    sorteios = np.random.default_rng(42).integers(0, len(por_dia), (2000, len(por_dia)))
-    somas = por_dia[sorteios].sum(axis=1)
-    return [float(x) for x in np.quantile(somas[:, 0] / somas[:, 1], [0.025, 0.975])]
-
-
 def comparar(
-    voos: pd.DataFrame, atual: Modelo, atual_ate: str, parametros: dict, arvores: int
+    voos: pd.DataFrame,
+    atual: Modelo,
+    tamanho_atual: Tamanho,
+    atual_ate: str,
+    parametros: dict,
+    arvores: int,
 ) -> Resultado:
     """Põe o modelo atual e o candidato para prever os mesmos voos, que nenhum dos dois viu."""
     mes = str(voos["mes"].max())[:7]
@@ -117,12 +103,19 @@ def comparar(
     previsoes = {"atual": atual.prever(prova), "candidato": candidato.prever(prova)}
     real = prova["atrasou"].to_numpy()
     metricas = {nome: avaliacao.metricas(real, p) for nome, p in previsoes.items()}
+    dos_tamanhos = {"atual": tamanho_atual, "candidato": tamanho.treinar(voos[~na_prova])}
     return Resultado(
         mes=mes,
         trocar=metricas["candidato"]["log_loss"] < metricas["atual"]["log_loss"],
         prova={"inicio": str(inicio.date()), "fim": str(fim.date()), "voos": len(prova)},
         metricas=metricas,
-        diferenca_log_loss_ic95=_intervalo(prova, previsoes["candidato"], previsoes["atual"]),
+        diferenca_log_loss_ic95=avaliacao.intervalo_do_log_loss(
+            prova["partida_prevista"], real, previsoes["candidato"], previsoes["atual"]
+        ),
+        tamanho={
+            nome: tamanho.medir(prova, t.prever(prova), t.medias)
+            for nome, t in dos_tamanhos.items()
+        },
         conferencias=conferencias,
     )
 
@@ -143,6 +136,12 @@ def relatorio(resultado: Resultado) -> str:
     tabela = "\n".join(
         f"| {nome} | {numero(atual[chave], casas)} | {numero(candidato[chave], casas)} |"
         for nome, chave, casas in linhas
+    )
+    tabela += "".join(
+        f"\n| Log loss, passar de {minutos // 60} h (só os atrasados) "
+        f"| {numero(resultado.tamanho['atual'][nome]['log_loss'], 4)} "
+        f"| {numero(resultado.tamanho['candidato'][nome]['log_loss'], 4)} |"
+        for nome, minutos in tamanho.LIMITES.items()
     )
     minimo, maximo = resultado.diferenca_log_loss_ic95
     if maximo < 0:
@@ -171,7 +170,7 @@ def relatorio(resultado: Resultado) -> str:
 |---|---|---|
 {tabela}
 
-Taxa de atraso observada: {numero(atual["taxa_real"], 3)}.
+Quem decide é a primeira linha. Taxa de atraso observada: {numero(atual["taxa_real"], 3)}.
 Diferença de log loss (candidato menos atual), IC de 95% com sorteio por dia: \
 de {numero(minimo, 5)} a {numero(maximo, 5)}. {certeza}
 

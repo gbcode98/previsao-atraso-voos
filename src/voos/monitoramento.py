@@ -5,11 +5,11 @@ reconstruídos do mesmo jeito (`reconstruir`); os seguintes são medidos no retr
 que estava publicado.
 """
 
-import numpy as np
 import pandas as pd
 
-from voos import avaliacao, config
-from voos.modelo import referencia_historica, treinar
+from voos import avaliacao, config, tamanho
+from voos.modelo import Modelo, referencia_historica, treinar
+from voos.tamanho import Tamanho
 
 # Antes disso o treino teria menos de um ano de dados.
 PRIMEIRO_MES = "2025-04"
@@ -45,10 +45,10 @@ def alertas(modelo: dict[str, float], historico: dict[str, float]) -> list[str]:
     return motivos
 
 
-def medir(voos: pd.DataFrame, previsto: np.ndarray, origem: str) -> dict:
+def medir(voos: pd.DataFrame, risco: Modelo, do_tamanho: Tamanho, origem: str) -> dict:
     """O registro de um mês. `origem` é "publicado" ou "reconstruido"."""
     real = voos["atrasou"].to_numpy()
-    modelo = avaliacao.metricas(real, previsto)
+    modelo = avaliacao.metricas(real, risco.prever(voos))
     historico = avaliacao.metricas(real, referencia_historica(voos))
     return {
         "mes": str(voos["mes"].iloc[0])[:7],
@@ -56,6 +56,7 @@ def medir(voos: pd.DataFrame, previsto: np.ndarray, origem: str) -> dict:
         "voos": len(voos),
         "modelo": modelo,
         "historico": historico,
+        "tamanho": tamanho.medir(voos, do_tamanho.prever(voos), do_tamanho.medias),
         "alertas": alertas(modelo, historico),
     }
 
@@ -66,7 +67,8 @@ def reconstruir(voos: pd.DataFrame, parametros: dict, arvores: int) -> list[dict
     def um_mes(mes: pd.Period) -> dict:
         treino = avaliacao.recorte(voos, None, str(mes - config.MESES_ATE_PUBLICAR))
         alvo = avaliacao.recorte(voos, str(mes), str(mes))
-        registro = medir(alvo, treinar(treino, parametros, arvores).prever(alvo), "reconstruido")
+        modelos = treinar(treino, parametros, arvores), tamanho.treinar(treino)
+        registro = medir(alvo, *modelos, "reconstruido")
         print(f"{mes}: {registro['alertas'] or 'ok'}", flush=True)
         return registro
 
@@ -87,6 +89,12 @@ def texto(registro: dict) -> str:
         return f"{valor:.{casas}f}".replace(".", ",")
 
     modelo, historico = registro["modelo"], registro["historico"]
+    do_tamanho = "\n".join(
+        f"| Passaram de {minutos // 60} h "
+        f"| {numero(registro['tamanho'][nome]['taxa_prevista'] * 100, 1)}% "
+        f"| {numero(registro['tamanho'][nome]['taxa_real'] * 100, 1)}% |"
+        for nome, minutos in tamanho.LIMITES.items()
+    )
     situacao = "\n".join(f"- ⚠️ {motivo}" for motivo in registro["alertas"]) or "Sem alertas."
     return f"""## Como o modelo publicado se saiu em {nome_do_mes(registro["mes"])}
 
@@ -101,4 +109,8 @@ def texto(registro: dict) -> str:
 {numero(historico["taxa_prevista"] * 100, 1)}% |
 
 Atrasos observados: {numero(modelo["taxa_real"] * 100, 1)}%.
+
+| Entre os voos que atrasaram | Previsto | Observado |
+|---|---|---|
+{do_tamanho}
 """

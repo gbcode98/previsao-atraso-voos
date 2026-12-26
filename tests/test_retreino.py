@@ -5,9 +5,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from voos import avaliacao, cli, config, fontes, modelo, retreino
+from voos import avaliacao, cli, config, fontes, modelo, retreino, tamanho
 
 PARAMETROS = {"num_leaves": 7}
+LIMITES = tamanho.LIMITES
 
 
 @pytest.fixture(scope="module")
@@ -15,11 +16,18 @@ def ate_setembro(dados_prontos):
     return modelo.treinar(avaliacao.recorte(dados_prontos, None, "2024-09"), PARAMETROS, 30)
 
 
+@pytest.fixture(scope="module")
+def tamanho_ate_setembro(dados_prontos):
+    return tamanho.treinar(avaliacao.recorte(dados_prontos, None, "2024-09"))
+
+
 def _sem_os_ultimos_dias(voos: pd.DataFrame) -> pd.DataFrame:
     return voos[voos["partida_prevista"] < "2024-10-22"]
 
 
-def test_nenhum_dos_dois_viu_os_voos_da_prova(dados_prontos, ate_setembro, monkeypatch):
+def test_nenhum_dos_dois_viu_os_voos_da_prova(
+    dados_prontos, ate_setembro, tamanho_ate_setembro, monkeypatch
+):
     treinos = []
     original = modelo.treinar
 
@@ -27,22 +35,34 @@ def test_nenhum_dos_dois_viu_os_voos_da_prova(dados_prontos, ate_setembro, monke
         treinos.append(voos["partida_prevista"].max())
         return original(voos, *args)
 
+    treinar_tamanho = tamanho.treinar
     monkeypatch.setattr(retreino, "treinar", espiao)
-    resultado = retreino.comparar(dados_prontos, ate_setembro, "2024-09", PARAMETROS, 30)
+    monkeypatch.setattr(
+        tamanho,
+        "treinar",
+        lambda voos: treinos.append(voos["partida_prevista"].max()) or treinar_tamanho(voos),
+    )
+    resultado = retreino.comparar(
+        dados_prontos, ate_setembro, tamanho_ate_setembro, "2024-09", PARAMETROS, 30
+    )
     assert resultado.mes == "2024-10"
     assert resultado.prova["inicio"] == "2024-10-22"
     assert resultado.prova["fim"] == "2024-10-31"
     assert resultado.prova["voos"] == len(dados_prontos) - len(_sem_os_ultimos_dias(dados_prontos))
-    assert [t.date().isoformat() for t in treinos] == ["2024-10-21"]
+    assert [t.date().isoformat() for t in treinos] == ["2024-10-21"] * 2
 
 
-def test_recusa_modelo_que_ja_viu_o_mes(dados_prontos, ate_setembro):
+def test_recusa_modelo_que_ja_viu_o_mes(dados_prontos, ate_setembro, tamanho_ate_setembro):
     with pytest.raises(ValueError, match="já foi treinado"):
-        retreino.comparar(dados_prontos, ate_setembro, "2024-10", PARAMETROS, 30)
+        retreino.comparar(
+            dados_prontos, ate_setembro, tamanho_ate_setembro, "2024-10", PARAMETROS, 30
+        )
 
 
 @pytest.mark.parametrize(("atual_e_pior", "trocar"), [(True, True), (False, False)])
-def test_so_troca_se_o_candidato_errar_menos(dados_prontos, monkeypatch, atual_e_pior, trocar):
+def test_so_troca_se_o_candidato_errar_menos(
+    dados_prontos, tamanho_ate_setembro, monkeypatch, atual_e_pior, trocar
+):
     class Fixo:
         def __init__(self, bom):
             self.bom = bom
@@ -51,12 +71,15 @@ def test_so_troca_se_o_candidato_errar_menos(dados_prontos, monkeypatch, atual_e
             return np.where(voos["atrasou"] == 1, 0.6, 0.1) if self.bom else np.full(len(voos), 0.5)
 
     monkeypatch.setattr(retreino, "treinar", lambda *_: Fixo(atual_e_pior))
-    resultado = retreino.comparar(dados_prontos, Fixo(not atual_e_pior), "2024-09", PARAMETROS, 30)
+    resultado = retreino.comparar(
+        dados_prontos, Fixo(not atual_e_pior), tamanho_ate_setembro, "2024-09", PARAMETROS, 30
+    )
     assert resultado.trocar is trocar
     minimo, maximo = resultado.diferenca_log_loss_ic95
     assert (maximo < 0) if trocar else (minimo > 0)
     texto = retreino.relatorio(resultado)
     assert ("**Trocar o modelo.**" in texto) is trocar
+    assert "| Log loss, passar de 2 h (só os atrasados) |" in texto
     assert ("a melhora é clara" if trocar else "a piora é clara") in texto
 
 
@@ -93,7 +116,8 @@ def test_comando_guarda_a_decisao(dados_prontos, tmp_path, monkeypatch, trocar):
     treino = json.loads((pasta / "treino.json").read_text(encoding="utf-8"))
     assert (treino["ultimo_mes"], treino["modelo_ate"]) == ("2024-09", "2024-09")
     assert str(pd.read_parquet(pasta / "historico.parquet")["mes_ref"][0])[:7] == "2024-11"
-    antes = (pasta / "modelo.txt").read_text(encoding="utf-8")
+    modelos = [pasta / "modelo.txt", *(pasta / "tamanho" / n / "modelo.txt" for n in LIMITES)]
+    antes = [m.read_text(encoding="utf-8") for m in modelos]
 
     original = retreino.comparar
 
@@ -114,7 +138,9 @@ def test_comando_guarda_a_decisao(dados_prontos, tmp_path, monkeypatch, trocar):
     assert treino["ultimo_mes"] == "2024-10"
     assert treino["modelo_ate"] == ("2024-10" if trocar else "2024-09")
     assert str(pd.read_parquet(pasta / "historico.parquet")["mes_ref"][0])[:7] == "2024-12"
-    assert ((pasta / "modelo.txt").read_text(encoding="utf-8") != antes) is trocar
+    # Os três modelos são trocados juntos, ou nenhum.
+    trocados = [m.read_text(encoding="utf-8") != a for m, a in zip(modelos, antes, strict=True)]
+    assert trocados == [trocar] * 3
     retreinos = json.loads((pasta / "retreinos.json").read_text(encoding="utf-8"))["retreinos"]
     assert [(r["mes"], r["trocou"]) for r in retreinos] == [("2024-10", trocar)]
     relatorio = (tmp_path / "relatorio.md").read_text(encoding="utf-8")
