@@ -27,11 +27,13 @@ def main(endereco: str) -> None:
     partida = datetime.combine(hoje() + timedelta(days=2), datetime.min.time()).replace(hour=18)
     voo = {"empresa": "GLO", "origem": "SBFL", "destino": "SBGR", "partida": partida.isoformat()}
     sem_tempo = api.post("/previsoes", json={**voo, "usar_previsao_do_tempo": False})
-    risco = sem_tempo.raise_for_status().json()["risco"]
-    esperado = Previsor().prever("GLO", "SBFL", "SBGR", [partida])["risco"].iloc[0]
-    if abs(risco - esperado) > 1e-3:
-        raise SystemExit(f"A API previu {risco} e o código, {esperado}.")
-    print("mesmo risco do código:", risco)
+    corpo = sem_tempo.raise_for_status().json()
+    da_api = {"risco": corpo["risco"], **corpo["se_atrasar"]}
+    esperado = Previsor().prever("GLO", "SBFL", "SBGR", [partida]).iloc[0]
+    for nome, valor in da_api.items():
+        if abs(valor - esperado[nome]) > 1e-3:
+            raise SystemExit(f"{nome}: a API previu {valor} e o código, {esperado[nome]}.")
+    print("o mesmo que o código:", da_api)
 
     com_tempo = api.post("/previsoes", json=voo).raise_for_status().json()
     print("com previsão do tempo:", com_tempo)

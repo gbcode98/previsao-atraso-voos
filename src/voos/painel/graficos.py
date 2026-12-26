@@ -98,8 +98,16 @@ def motivos(fatores: pd.DataFrame) -> alt.LayerChart:
     return _acabamento(alt.layer(*camadas), 270)
 
 
-def calibracao(faixas: pd.DataFrame) -> alt.LayerChart:
-    """Risco previsto contra atraso observado; na diagonal, a previsão está certa."""
+def calibracao(
+    faixas: pd.DataFrame,
+    previsto: str = "Risco previsto",
+    observado: str = "Voos que atrasaram",
+    altura: int = 320,
+) -> alt.LayerChart:
+    """Chance prevista contra o que aconteceu; na diagonal, a previsão está certa.
+
+    `previsto` e `observado` são os títulos dos eixos.
+    """
     topo = float(faixas[["previsto", "real"]].max().max()) * 1.1
     escala = alt.Scale(domain=[0, topo], nice=False)
     eixo = alt.Axis(format=".0%", tickCount=5)
@@ -107,8 +115,8 @@ def calibracao(faixas: pd.DataFrame) -> alt.LayerChart:
         alt.Chart(pd.DataFrame({"previsto": [0, topo], "real": [0, topo]}))
         .mark_line(strokeDash=[6, 4], strokeWidth=1.5, color=TEXTO_2)
         .encode(
-            alt.X("previsto:Q", scale=escala, axis=eixo, title="Risco previsto"),
-            alt.Y("real:Q", scale=escala, axis=eixo, title="Voos que atrasaram"),
+            alt.X("previsto:Q", scale=escala, axis=eixo, title=previsto),
+            alt.Y("real:Q", scale=escala, axis=eixo, title=observado),
         )
     )
     pontos = (
@@ -124,7 +132,7 @@ def calibracao(faixas: pd.DataFrame) -> alt.LayerChart:
             ],
         )
     )
-    return _acabamento(diagonal + pontos, 320)
+    return _acabamento(diagonal + pontos, altura)
 
 
 def por_mes(meses: pd.DataFrame) -> alt.LayerChart:

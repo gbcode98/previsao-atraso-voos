@@ -161,6 +161,16 @@ def meu_voo() -> None:
                 f"O horário de menor risco nesta rota é **{horarios[melhor]:%H:%M}**, "
                 f"com {porcento(voos['risco'].iloc[melhor])}."
             )
+        chances, medias = voos.iloc[escolhido], p.tamanho.medias
+        st.markdown("**Se atrasar, será muito?**")
+        st.markdown(
+            f"- Passar de 1 hora: **{porcento(chances['mais_de_1h'])}** "
+            f"(média: {porcento(medias['mais_de_1h'])})\n"
+            f"- Passar de 2 horas: **{porcento(chances['mais_de_2h'])}** "
+            f"(média: {porcento(medias['mais_de_2h'])})",
+            help="Só para o caso de o voo sair com mais de 30 minutos de atraso. "
+            "A média é a dos voos que atrasaram desde abril de 2024.",
+        )
     with direita:
         st.markdown("**Risco por horário, nas horas em que a empresa voa esta rota**")
         st.caption(f"Linha tracejada: média recente dos voos domésticos, {porcento(p.taxa_geral)}.")
@@ -235,6 +245,22 @@ def confianca() -> None:
         )
         st.altair_chart(graficos.por_mes(meses), width="stretch")
 
+    st.markdown("**Quando atrasa, ele sabe se será muito?**")
+    um, dois = resumo["tamanho"]["mais_de_1h"], resumo["tamanho"]["mais_de_2h"]
+    atrasados = f"{um['voos']:,}".replace(",", ".")
+    st.caption(
+        f"Só os {atrasados} voos do teste que atrasaram. Cada ponto é um décimo deles. "
+        f"Ele errou menos do que dizer sempre a média em {um['meses_em_que_ganha_da_media']} de "
+        f"{um['meses']} meses para 1 hora e em {dois['meses_em_que_ganha_da_media']} de "
+        f"{dois['meses']} para 2 horas."
+    )
+    for coluna, medida, limite in zip(
+        st.columns(2, gap="large"), (um, dois), ("1 hora", "2 horas"), strict=True
+    ):
+        faixas = pd.DataFrame(medida["calibracao"])
+        titulos = f"Chance prevista de passar de {limite}", f"Passaram de {limite}"
+        coluna.altair_chart(graficos.calibracao(faixas, *titulos, altura=260), width="stretch")
+
     st.markdown("**Todas as comparações**")
     linhas = [
         {
@@ -250,9 +276,9 @@ def confianca() -> None:
     ]
     st.dataframe(pd.DataFrame(linhas), hide_index=True)
     st.caption(
-        "* Experimento com os atrasos de 8 a 2 dias antes do voo. A ANAC só publica os dados cerca "
-        "de um mês depois, então esta versão não poderia ser usada na prática. A diferença para o "
-        "modelo é praticamente zero: esperar a publicação não custa desempenho."
+        "\\* Experimento com os atrasos de 8 a 2 dias antes do voo. A ANAC só publica os dados "
+        "cerca de um mês depois, então esta versão não poderia ser usada na prática. A diferença "
+        "para o modelo é praticamente zero: esperar a publicação não custa desempenho."
     )
 
 
@@ -300,12 +326,15 @@ def acompanhamento() -> None:
         st.altair_chart(graficos.vantagem(ganhos), width="stretch")
 
     st.markdown("**Mês a mês**")
+    st.caption("As colunas de 1 hora contam só os voos que atrasaram.")
     linhas = [
         {
             "Mês": monitoramento.nome_do_mes(m["mes"]),
             "Previsto": porcento(m["modelo"]["taxa_prevista"], 1),
             "Observado": porcento(m["modelo"]["taxa_real"], 1),
             "ROC AUC": f"{m['modelo']['roc_auc']:.3f}".replace(".", ","),
+            "Passaram de 1 h (previsto)": porcento(m["tamanho"]["mais_de_1h"]["taxa_prevista"], 1),
+            "Passaram de 1 h (observado)": porcento(m["tamanho"]["mais_de_1h"]["taxa_real"], 1),
             "Alertas": " ".join(m["alertas"]) or "–",
         }
         for m in reversed(meses)

@@ -160,6 +160,7 @@ def test_comando_prever(treinado, capsys):
     saida = capsys.readouterr().out
     assert "Gol, SBGR para SBFL, 20/11/2024 07:15" in saida
     saida.encode("cp1252")  # O terminal do Windows não aceita qualquer caractere.
+    assert "Se atrasar, chance de passar de 1 hora:" in saida
     assert "Sem previsão do tempo" in saida
 
 
@@ -192,7 +193,8 @@ def abrir_painel(treinado, monkeypatch):
 def test_painel(abrir_painel, com_rede):
     app = abrir_painel(com_rede)
     assert app.metric[0].value.endswith("%")
-    assert len(app.get("vega_lite_chart")) == 6
+    assert len(app.get("vega_lite_chart")) == 8
+    assert any("Passar de 2 horas" in m.value for m in app.markdown)
     assert bool(app.info) != com_rede
     # Trocar a empresa refaz as rotas e a previsão sem erro.
     app.selectbox[0].select("AZU").run()

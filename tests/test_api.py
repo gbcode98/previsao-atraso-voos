@@ -8,7 +8,7 @@ from conftest import clima_sintetico
 from fastapi.testclient import TestClient
 
 from voos import api as modulo
-from voos import avaliacao, cli, config, fontes, monitoramento
+from voos import avaliacao, cli, config, fontes, monitoramento, tamanho
 from voos.previsao import GRUPOS, SEM_TEMPO, Previsor, hoje
 
 
@@ -66,8 +66,10 @@ def test_saude(cliente):
 def test_previsao_e_a_mesma_do_codigo(cliente, modelos):
     corpo = cliente.post("/previsoes", json=_pedido(usar_previsao_do_tempo=False)).json()
     partida = pd.Timestamp(_pedido()["partida"]).to_pydatetime()
-    direto = Previsor(modelos).prever("GLO", "SBGR", "SBFL", [partida])["risco"].iloc[0]
-    assert corpo["risco"] == pytest.approx(direto, abs=1e-4)
+    direto = Previsor(modelos).prever("GLO", "SBGR", "SBFL", [partida]).iloc[0]
+    assert corpo["risco"] == pytest.approx(direto["risco"], abs=1e-4)
+    esperado = {nome: pytest.approx(direto[nome], abs=1e-4) for nome in tamanho.LIMITES}
+    assert corpo["se_atrasar"] == esperado
     assert corpo["usou_previsao_do_tempo"] is False
     grupos = {m["grupo"] for m in corpo["motivos"]}
     assert grupos == {g for g in GRUPOS if not g.startswith("Tempo")} | {SEM_TEMPO}
