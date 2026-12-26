@@ -10,7 +10,7 @@ cadastro.
 **[Abrir o painel e consultar um voo](https://previsao-atraso-voos-gbcode98.streamlit.app)**
 (se ele estiver dormindo, clique para acordar e espere um pouco)
 
-![Painel com o risco de um voo, o risco por horário e o que pesou na previsão](docs/meu-voo.png)
+![Painel com o risco de um voo, o risco por horário e a chance de o atraso ser longo](docs/meu-voo.png)
 
 "Baixo", "médio" e "alto" comparam o voo com a média recente do país: menos de 0,8 vez, até 1,5 vez e
 daí para cima. No teste, atrasaram 4%, 9% e 18% dos voos de cada faixa.
@@ -133,6 +133,41 @@ As métricas não mostravam nada, porque no teste quase todo voo tem previsão d
 O mesmo voo agora recebe 39%. Com data distante, o ROC AUC é 0,661, o mesmo nível de um modelo treinado
 só para isso (0,662).
 
+### Qual o melhor dia para voar?
+
+O painel compara duas semanas de voos da mesma rota, dia por dia e hora por hora. Duas perguntas
+precisavam de resposta antes: a previsão do tempo serve com tantos dias de antecedência? E seguir a
+sugestão evita atrasos?
+
+![Calendário com o risco em cada dia e hora das próximas duas semanas](docs/calendario.png)
+
+**Até quando o tempo ajuda.** O modelo aprende com a previsão da véspera. Para medir o resto, os voos do
+teste foram previstos com 49 previsões antigas, feitas de 1 a 14 dias antes, do mesmo modelo
+de tempo que o painel recebe (ROC AUC):
+
+| Dias antes do voo | Com a previsão do tempo | Sem ela |
+|---|---|---|
+| 1 a 3 | **0,674** | 0,660 |
+| 4 a 7 | **0,670** | 0,661 |
+| 8 a 10 | 0,662 | 0,661 |
+| 11 a 14 | 0,653 | **0,661** |
+
+De 11 dias em diante ela atrapalha: o modelo confia numa chuva que não vem. O painel e a API usavam
+o tempo até 14 dias e agora param em 10. Pelo log loss, o ganho é claro até 3 dias e a perda, a partir de
+11; no meio, o intervalo de 95% inclui o zero. O limite foi escolhido olhando estes mesmos meses.
+
+**Se vale seguir a sugestão.** Cada previsão antiga faz o papel de alguém consultando as duas semanas
+seguintes de uma rota:
+
+| O que a pessoa troca | Atrasos escolhendo ao acaso | Atrasos na opção de menor risco |
+|---|---|---|
+| Só o dia | 8,0% | 6,6% |
+| Só a hora, no mesmo dia | 8,9% | 4,8% |
+| O dia e a hora | 7,9% | 4,4% |
+
+Trocar a hora ajuda quase três vezes mais do que trocar o dia. As linhas partem de taxas diferentes
+porque só entram rotas com opções para comparar: 7 dias, 4 horas ou 20 combinações.
+
 ## Como rodar
 
 Precisa de Python 3.12 ou mais novo.
@@ -199,16 +234,18 @@ o mesmo código de previsão.
 ### Refazer tudo do zero
 
 ```bash
-voos baixar      # cerca de 900 MB da ANAC e a previsão do tempo de 40 aeroportos
-voos preparar    # limpa os voos e calcula os atributos
-voos ajustar     # escolhe os parâmetros na validação
-voos testar      # mede o modelo mês a mês
-voos treinar     # treina o modelo final com todos os dados
-voos reconstruir # refaz o acompanhamento dos meses passados
+voos baixar       # cerca de 900 MB da ANAC e a previsão do tempo de 40 aeroportos
+voos preparar     # limpa os voos e calcula os atributos
+voos ajustar      # escolhe os parâmetros na validação
+voos testar       # mede o modelo mês a mês
+voos antecedencia # mede o modelo de 1 a 14 dias antes do voo
+voos treinar      # treina o modelo final com todos os dados
+voos reconstruir  # refaz o acompanhamento dos meses passados
 ```
 
 O download da previsão do tempo levou 12 minutos, porque respeita o limite do serviço gratuito. O
-restante levou 13 minutos em um computador com 12 núcleos.
+restante levou 13 minutos em um computador com 12 núcleos. O `antecedencia` baixa mais 49 previsões e leva
+uns 7 minutos.
 
 ## Como funciona
 
@@ -231,6 +268,7 @@ flowchart LR
 | `src/voos/modelo.py` | LightGBM e as referências que ele precisa superar |
 | `src/voos/tamanho.py` | Se atrasar, a chance de passar de 1 e de 2 horas |
 | `src/voos/avaliacao.py` | Ajuste, teste mês a mês, experimentos e intervalos |
+| `src/voos/antecedencia.py` | Até quantos dias antes o tempo ajuda, e se vale trocar o dia ou a hora |
 | `src/voos/retreino.py` | Conferência do mês novo e comparação entre o modelo atual e o candidato |
 | `src/voos/monitoramento.py` | O previsto contra o que aconteceu, mês a mês, e os alertas |
 | `src/voos/previsao.py` | Risco e tamanho do atraso de um voo futuro, e o que pesou no risco |
@@ -291,6 +329,7 @@ os 19. A prova deles são os próximos meses.
 - [x] **4. API e Docker**: o modelo como serviço
 - [x] **5. Modelo melhor**: o vento, a época do ano e, se atrasar, a chance de passar de 1 e de 2 horas
 - [x] **6. Painel novo**: a resposta em destaque, as siglas da passagem, tema escuro e versão para celular
+- [x] **7. Melhor dia para voar**: duas semanas de voos lado a lado, e até quando a previsão do tempo ajuda
 
 ## Limites
 
@@ -298,7 +337,9 @@ os 19. A prova deles são os próximos meses.
 - Só entram voos domésticos com horário previsto no registro da ANAC.
 - Os 40 maiores aeroportos têm previsão do tempo; nos demais, o modelo usa só o resto.
 - O modelo foi treinado com a previsão de um dia antes. Para datas mais distantes a previsão do
-  tempo erra mais, e o risco também. Depois de 14 dias, ele não usa o tempo.
+  tempo erra mais, e o risco também. Depois de 10 dias, ele não usa o tempo.
+- O calendário mostra as horas em que a empresa voou a rota nos últimos três meses. Nem toda hora tem
+  voo todo dia.
 - O painel e a API vão até 180 dias à frente: depois disso, as rotas e o histórico já mudaram demais.
 - O tamanho do atraso é uma chance entre os voos que atrasam, não uma previsão de minutos.
 - Em meses fora do padrão o nível geral escapa, como mostra o [monitoramento](#monitoramento).
