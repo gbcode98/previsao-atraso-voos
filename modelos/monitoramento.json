@@ -803,6 +803,48 @@
         }
       },
       "alertas": []
+    },
+    {
+      "mes": "2026-11",
+      "origem": "publicado",
+      "voos": 64496,
+      "modelo": {
+        "roc_auc": 0.687,
+        "pr_auc": 0.19166,
+        "log_loss": 0.30224,
+        "brier_skill": 0.04254,
+        "acerto_top10": 0.24283,
+        "taxa_real": 0.09861,
+        "taxa_prevista": 0.10113
+      },
+      "historico": {
+        "roc_auc": 0.62744,
+        "pr_auc": 0.1494,
+        "log_loss": 0.31545,
+        "brier_skill": 0.01369,
+        "acerto_top10": 0.18344,
+        "taxa_real": 0.09861,
+        "taxa_prevista": 0.0802
+      },
+      "tamanho": {
+        "mais_de_1h": {
+          "voos": 6360,
+          "taxa_real": 0.37484,
+          "taxa_prevista": 0.37349,
+          "log_loss": 0.64686,
+          "log_loss_media": 0.6618,
+          "roc_auc": 0.60001
+        },
+        "mais_de_2h": {
+          "voos": 6360,
+          "taxa_real": 0.10283,
+          "taxa_prevista": 0.10356,
+          "log_loss": 0.31789,
+          "log_loss_media": 0.33261,
+          "roc_auc": 0.65131
+        }
+      },
+      "alertas": []
     }
   ]
 }
