@@ -1,0 +1,75 @@
+{
+  "retreinos": [
+    {
+      "mes": "2026-11",
+      "trocou": false,
+      "prova": {
+        "inicio": "2026-11-21",
+        "fim": "2026-11-30",
+        "voos": 20986
+      },
+      "metricas": {
+        "atual": {
+          "roc_auc": 0.68545,
+          "pr_auc": 0.2363,
+          "log_loss": 0.34835,
+          "brier_skill": 0.05137,
+          "acerto_top10": 0.29981,
+          "taxa_real": 0.12232,
+          "taxa_prevista": 0.11079
+        },
+        "candidato": {
+          "roc_auc": 0.68383,
+          "pr_auc": 0.23988,
+          "log_loss": 0.34967,
+          "brier_skill": 0.04916,
+          "acerto_top10": 0.31173,
+          "taxa_real": 0.12232,
+          "taxa_prevista": 0.10351
+        }
+      },
+      "diferenca_log_loss_ic95": [
+        -0.00193,
+        0.00576
+      ],
+      "tamanho": {
+        "atual": {
+          "mais_de_1h": {
+            "voos": 2567,
+            "taxa_real": 0.38722,
+            "taxa_prevista": 0.3655,
+            "log_loss": 0.66095,
+            "log_loss_media": 0.66749,
+            "roc_auc": 0.57251
+          },
+          "mais_de_2h": {
+            "voos": 2567,
+            "taxa_real": 0.10284,
+            "taxa_prevista": 0.09739,
+            "log_loss": 0.32252,
+            "log_loss_media": 0.33264,
+            "roc_auc": 0.62421
+          }
+        },
+        "candidato": {
+          "mais_de_1h": {
+            "voos": 2567,
+            "taxa_real": 0.38722,
+            "taxa_prevista": 0.35838,
+            "log_loss": 0.66265,
+            "log_loss_media": 0.66749,
+            "roc_auc": 0.57163
+          },
+          "mais_de_2h": {
+            "voos": 2567,
+            "taxa_real": 0.10284,
+            "taxa_prevista": 0.09659,
+            "log_loss": 0.32184,
+            "log_loss_media": 0.33258,
+            "roc_auc": 0.63024
+          }
+        }
+      }
+    }
+  ]
+}
